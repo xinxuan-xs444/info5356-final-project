@@ -2,6 +2,7 @@
 
 import logging
 import math
+import sys
 from queue import Empty, Queue
 from threading import Thread
 
@@ -24,14 +25,21 @@ class OperatorConsole:
         commands = Queue()
 
         def read_commands() -> None:
-            try:
-                while True:
-                    command = input()
-                    commands.put(command)
-                    if command.strip().lower() == "quit":
-                        return
-            except EOFError:
-                commands.put("quit")
+            # Plain stdin reads, not the input() builtin: once any Tkinter window exists in
+            # this process (the scoreboard), input() tries to pump Tcl's event loop while it
+            # waits for a keystroke so GUI windows stay responsive -- safe on the main thread,
+            # but this runs on a background thread, and that combination hard-crashes the
+            # process (Tcl_Panic: "Notifier not initialized"). sys.stdin.readline() never
+            # touches Tcl, so it's safe here regardless of whether a Tk window is open.
+            while True:
+                line = sys.stdin.readline()
+                if line == "":  # EOF (stdin closed), not just a blank line
+                    commands.put("quit")
+                    return
+                command = line.rstrip("\n")
+                commands.put(command)
+                if command.strip().lower() == "quit":
+                    return
 
         print("Quizzy Mini's Math Showdown")
         print(HELP)
