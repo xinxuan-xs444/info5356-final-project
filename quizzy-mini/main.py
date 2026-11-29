@@ -27,6 +27,8 @@ def create_game(*, speech=None, vision=None, robot=None, board=None,
                 buzzes=None, answers=None) -> GameController:
     """Route controller events to the available adapters on the game thread."""
     def output(event, **data):
+        if event == "question" and robot is not None:
+            robot.look_neutral()
         if vision is not None and event in ("state", "reset"):
             vision.close_buzz()
             next_result(buzzes)
@@ -50,6 +52,8 @@ def create_game(*, speech=None, vision=None, robot=None, board=None,
             if robot is not None:
                 for team, score in data["scores"].items():
                     robot.set_score(team, score)
+        elif event == "victory" and robot is not None:
+            robot.celebrate_victory(data["team"])
         elif event == "reset":
             if board is not None:
                 board.reset()

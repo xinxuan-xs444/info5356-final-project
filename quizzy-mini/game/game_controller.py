@@ -195,11 +195,7 @@ class GameController:
             self.open_buzz(GameState.STEAL, f"{feedback} {other.title()} team, buzz now to steal!")
             return
         self.say(feedback)
-        if attempt is Attempt.MINI:
-            if not correct:
-                self.say(f"The practice answer is {self.round.question['mini_answer']}.")
-            self.next_question()
-        elif correct:
+        if correct:
             self.transition(GameState.SCORE)
             color = self.round.player.team
             self.teams[color].add_point()
@@ -208,6 +204,9 @@ class GameController:
                 self.finish(color)
             else:
                 self.next_question()
+        elif attempt is Attempt.MINI:
+            self.say(f"The practice answer is {self.round.question['mini_answer']}.")
+            self.next_question()
         elif attempt is Attempt.STEAL:
             self.start_teaching()
         else:
@@ -285,3 +284,5 @@ class GameController:
         self.game_deadline = None
         self.transition(GameState.END)
         self.say(f"{winner.title()} team wins!" if winner else "The game ends in a draw.")
+        if winner is not None:
+            self.emit("victory", team=winner)

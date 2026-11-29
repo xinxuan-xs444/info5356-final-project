@@ -113,7 +113,8 @@ class GameWithSpeech(unittest.TestCase):
         self.assertTrue(self.run_until(lambda: self.game.state is GameState.THINK and self.game.round.question is not question))
         self.speech.wait_until_quiet(2)
         self.assertIn("Correct!", self.tts.spoken)
-        self.assertEqual(self.game.teams["red"].score, 0)        # practice question is not a point
+        self.assertEqual(self.game.teams["red"].score, 1)
+        self.assertEqual(self.game.teams["blue"].score, 0)
 
     def test_stale_answer_from_another_seat_is_ignored(self):
         from speech.speech import ANSWER, HeardAnswer

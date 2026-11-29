@@ -113,7 +113,9 @@ class GameTests(unittest.TestCase):
         self.assertIn(("say", {"text": question["mini_question"]}), self.events)
         self.game.buzz(3)
         self.game.answer(question["mini_answer"])
-        self.assertEqual(self.game.teams["red"].score, 0)
+        self.assertEqual(self.game.teams["red"].score, 1)
+        self.assertEqual(self.game.teams["blue"].score, 0)
+        self.assertIn(("score", {"scores": {"red": 1, "blue": 0}}), self.events)
         self.assertEqual(self.game.state, GameState.THINK)
 
     def test_hint_gives_time_to_calculate_then_accepts_all_players(self):

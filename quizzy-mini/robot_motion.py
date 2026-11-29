@@ -103,13 +103,7 @@ class RobotMotion:
             self._current_seat = seat
 
     def look_neutral(self) -> bool:
-        """Return the head to the pose vision assumes a buzz window will start from.
-
-        Resolves vision/INTEGRATION.md's open item ("Agree on the exact call with the Module 4
-        owner"): main.py's buzz_open branch should call this *before* robot.wiggle_antennas() /
-        vision.open_buzz(), so the camera is already forward-facing when the window opens.
-        See INTEGRATION.md step 3 for the exact main.py diff.
-        """
+        """Return the head to its forward-facing pose before questions and buzz windows."""
         self._mark_activity()
         arrived = self._move_head(*config.HEAD_NEUTRAL_ANGLE)
         if arrived:
@@ -122,12 +116,17 @@ class RobotMotion:
         self._mark_activity()
         self._run_safely(self._do_wiggle)
 
+    def celebrate_victory(self, team: str) -> None:
+        """Face forward and celebrate with the winning team's score antenna."""
+        self.look_neutral()
+        self._run_safely(lambda: self._wiggle_antenna(team, config.ANTENNA_WIGGLE_DEGREES, 3))
+
     def set_score(self, team: str, score: int) -> None:
         """Game event `score`: move that team's antenna needle to the score position."""
         self._mark_activity()
         with self._lock:
             self._scores[team] = score
-        self._run_safely(lambda: self._set_antenna_angle(team, self._score_angle(score)))
+        self._run_safely(lambda: self._set_antenna_angle(team, self._score_angle(score, team)))
 
     def reset(self) -> None:
         """Game event `reset`: new game -- zero both needles, head to neutral."""
@@ -203,21 +202,25 @@ class RobotMotion:
     def _do_reset(self) -> None:
         self._move_head(*config.HEAD_NEUTRAL_ANGLE)
         for team in ("red", "blue"):
-            self._set_antenna_angle(team, self._score_angle(0))
+            self._set_antenna_angle(team, self._score_angle(0, team))
 
     def _wiggle_both(self, degrees: float, cycles: int) -> None:
         for team in ("red", "blue"):
-            base = self._score_angle(self._scores.get(team, 0))
-            for _ in range(cycles):
-                self._set_antenna_angle(team, base + degrees)
-                self._set_antenna_angle(team, base - degrees)
-            self._set_antenna_angle(team, base)
+            self._wiggle_antenna(team, degrees, cycles)
+
+    def _wiggle_antenna(self, team: str, degrees: float, cycles: int) -> None:
+        base = self._score_angle(self._scores.get(team, 0), team)
+        for _ in range(cycles):
+            self._set_antenna_angle(team, base + degrees)
+            self._set_antenna_angle(team, base - degrees)
+        self._set_antenna_angle(team, base)
 
     # ------------------------------------------------------------------ safe hardware primitives
-    def _score_angle(self, score: int) -> float:
+    def _score_angle(self, score: int, team: str = "red") -> float:
         angles = config.ANTENNA_SCORE_ANGLES
         index = max(0, min(len(angles) - 1, score))
-        return angles[index]
+        angle = angles[index]
+        return -angle if team == "blue" else angle
 
     def _move_head(self, yaw: float, pitch: float) -> bool:
         yaw = _clamp(yaw, config.HEAD_SAFE_YAW_RANGE)

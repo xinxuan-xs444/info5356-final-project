@@ -13,6 +13,7 @@ import os
 import pytest
 
 import config
+from main import create_game
 from robot_motion import RobotMotion
 
 
@@ -125,7 +126,56 @@ def test_set_score_clamps_to_the_configured_angle_table(robot):
     # WIN_SCORE ends the game, but a hint/mini-question could still nudge past it defensively.
     robot.set_score("blue", config.WIN_SCORE + 5)
     last_antenna = [e for e in events(robot) if e["event"] == "antenna"][-1]
-    assert last_antenna["angle"] == pytest.approx(config.ANTENNA_SCORE_ANGLES[-1])
+    assert last_antenna["angle"] == pytest.approx(0.0)
+
+
+def test_both_antennas_move_from_outward_to_upright_as_scores_rise(robot):
+    for team, direction in (("red", -1), ("blue", 1)):
+        for score in range(config.WIN_SCORE + 1):
+            robot.set_score(team, score)
+        angles = [e["angle"] for e in events(robot) if e["event"] == "antenna" and e["team"] == team]
+        assert angles == pytest.approx([direction * angle for angle in (85, 68, 51, 34, 17, 0)])
+
+
+def test_correct_answer_returns_head_to_neutral_before_next_question(robot, monkeypatch):
+    spoken_poses = {}
+
+    def observe(event, **data):
+        if event == "say":
+            spoken_poses[data["text"]] = robot._current_seat
+
+    monkeypatch.setattr("main.terminal_output", observe)
+    game = create_game(robot=robot)
+    game.clock = robot._clock_for_test
+    for seat, team in ((1, "red"), (2, "red"), (3, "blue"), (4, "blue")):
+        game.add_player(f"Player {seat}", seat, team)
+    game.start()
+    robot._clock_for_test.advance(config.THINK_DURATION)
+    game.update()
+    assert game.buzz(1)
+    assert robot._current_seat == 1
+
+    assert game.answer(game.round.question["answer"])
+
+    assert spoken_poses[game.round.question["question"]] is None
+
+
+@pytest.mark.parametrize("winner", ["red", "blue"])
+def test_victory_faces_forward_and_wiggles_only_the_winning_antenna(robot, winner):
+    game = create_game(robot=robot)
+    robot.set_score(winner, config.WIN_SCORE)
+    robot.look_at_seat(3)
+    prior_events = len(events(robot))
+
+    game.finish(winner)
+
+    celebration = events(robot)[prior_events:]
+    neutral, *wiggles = celebration
+    assert neutral["event"] == "look"
+    assert (neutral["yaw"], neutral["pitch"]) == pytest.approx(config.HEAD_NEUTRAL_ANGLE)
+    assert len(wiggles) == 7
+    assert all(e["event"] == "antenna" and e["team"] == winner for e in wiggles)
+    assert wiggles[-1]["angle"] == pytest.approx(0.0)
 
 
 def test_reset_zeroes_scores_and_returns_head_to_neutral(robot):
@@ -133,6 +183,11 @@ def test_reset_zeroes_scores_and_returns_head_to_neutral(robot):
     robot.set_score("red", 4)
     robot.reset()
     assert robot._scores == {"red": 0, "blue": 0}
+    last_angles = [e for e in events(robot) if e["event"] == "antenna"][-2:]
+    assert [(e["team"], e["angle"]) for e in last_angles] == [
+        ("red", config.ANTENNA_SCORE_ANGLES[0]),
+        ("blue", -config.ANTENNA_SCORE_ANGLES[0]),
+    ]
     assert robot._current_seat is None
     last_look = [e for e in events(robot) if e["event"] == "look"][-1]
     assert (last_look["yaw"], last_look["pitch"]) == pytest.approx(config.HEAD_NEUTRAL_ANGLE)

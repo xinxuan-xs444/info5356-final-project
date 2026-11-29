@@ -82,8 +82,8 @@ HEAD_SAFE_PITCH_RANGE = (-20.0, 20.0)
 ANTENNA_SAFE_RANGE = (-90.0, 150.0)
 MAX_MOVE_SPEED_DEG_S = 180.0
 
-# Antenna angle for each score 0..WIN_SCORE (index = score), one needle per team.
-ANTENNA_SCORE_ANGLES = (-60.0, -24.0, 12.0, 48.0, 84.0, 120.0)
+# Red antenna angle for each score 0..WIN_SCORE (index = score). Blue mirrors it.
+ANTENNA_SCORE_ANGLES = (-85.0, -68.0, -51.0, -34.0, -17.0, 0.0)
 ANTENNA_WIGGLE_DEGREES = 20.0
 ANTENNA_WIGGLE_CYCLES = 2
 
