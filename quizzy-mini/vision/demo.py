@@ -35,7 +35,11 @@ HELP = "SPACE all | r first two seats | b remaining seats | m+seat manual | c ca
 
 def _make_source(spec: str, loop: bool):
     if spec == "reachy":
-        return ReachyMiniSource()
+        # "network" for the wireless Reachy Mini: auto-detection picks localhost_only,
+        # which only applies to the USB/Lite variant with a local reachy-mini-daemon.
+        # (main.py's integrated run doesn't need this -- it shares an already-connected
+        # `mini` from Module 4, which connects with connection_mode="network" itself.)
+        return ReachyMiniSource(connection_mode="network")
     if spec.isdigit():
         return OpenCVSource(int(spec), width=1280, height=720)
     return OpenCVSource(spec, realtime=True, loop=loop)

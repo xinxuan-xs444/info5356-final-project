@@ -242,7 +242,10 @@ def main(argv: list[str] | None = None) -> None:
         if args.robot:
             from reachy_mini import ReachyMini
 
-            mini = stack.enter_context(ReachyMini())
+            # "network" for the wireless Reachy Mini (same reasoning as main.py's
+            # connect_robot(): auto-detection picks localhost_only, which only applies
+            # to the USB/Lite variant with a local reachy-mini-daemon).
+            mini = stack.enter_context(ReachyMini(connection_mode="network"))
         try:
             globals()[f"cmd_{args.command}"](args, mini)
         except KeyboardInterrupt:
