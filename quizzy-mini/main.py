@@ -105,7 +105,9 @@ def run_integrated(args) -> None:
     def connect_robot():
         from reachy_mini import ReachyMini
 
-        return stack.enter_context(ReachyMini())
+        # "network" for the wireless Reachy Mini (auto-detection picked localhost_only,
+        # which only applies to the USB/Lite variant with a local reachy-mini-daemon).
+        return stack.enter_context(ReachyMini(connection_mode="network"))
 
     def start_speech():
         service = build_speech_service(mini=mini, on_answer=answers.put)
