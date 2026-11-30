@@ -14,7 +14,9 @@ To rehearse without a robot, camera, microphone, or scoreboard window, run:
 python quizzy-mini/main.py --keyboard-only
 ```
 
-Keep the terminal in focus and press `Enter` after each command. The console prints questions, game states, and scores. You can use the keyboard to buzz or enter an answer if the camera or speech input misses it.
+For the live game, enter commands in the Quizzy Mini Operator Console window and press Enter.
+It displays the current stage, question, available seats, and command feedback. The terminal shows logs.
+Use `--operator-terminal` to enter live commands in the terminal, as in keyboard-only mode. You can use the keyboard to buzz or enter an answer if the camera or speech input misses it.
 
 ## Set up players
 

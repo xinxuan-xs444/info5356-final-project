@@ -503,9 +503,10 @@ def build_speech_service(*, mini=None, on_answer: Callable[[HeardAnswer], None] 
     from .tts import make_tts
 
     c = lambda name, default: getattr(config, name, default)   # noqa: E731
-    tts = make_tts(c("TTS_ENGINE", "openai"), voice=c("TTS_VOICE", None), rate=c("TTS_RATE", 150),
+    tts = make_tts(c("TTS_ENGINE", "openai"), voice=c("TTS_VOICE", None), rate=c("TTS_RATE", 140),
                    device=c("SPEAKER_DEVICE", None), mini=mini, fallback=c("TTS_FALLBACK", "auto"),
                    openai_model=c("TTS_OPENAI_MODEL", "gpt-4o-mini-tts"), openai_voice=c("TTS_OPENAI_VOICE", "coral"),
+                   openai_speed=c("TTS_OPENAI_SPEED", 1.0),
                    instructions=c("TTS_INSTRUCTIONS", None), timeout=c("TTS_TIMEOUT", 6.0))
     listener = None
     if listen:

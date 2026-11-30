@@ -36,6 +36,7 @@ Look for `Using WebRTC streaming backend` and `Offline Piper voice routed to the
 in the startup log. Register the players and enter `start` to hear the first question. The local
 voice does not require an OpenAI key. A team key in the repository's `.env` enables the optional
 OpenAI voice, transcription, and personalized wrong-answer explanations.
+On a wireless Reachy Mini, robot speech, microphone audio, and camera video use WebRTC.
 
 ## Setup (Mac recommended, Python 3.10+)
 
@@ -127,7 +128,9 @@ the Mac with the demo commands above.
 | `TTS_OPENAI_MODEL`, `TTS_OPENAI_VOICE` | `gpt-4o-mini-tts`, `coral` | `tts-1` is faster but has no style control |
 | `TTS_INSTRUCTIONS` | None | voice style; None = cheerful game-show host for 11–13 year olds |
 | `TTS_TIMEOUT` | 6 s | then that line uses the local voice |
-| `TTS_FALLBACK`, `TTS_VOICE`, `TTS_RATE` | auto, Samantha, 150 | the local voice |
+| `TTS_OPENAI_SPEED` | `1.08` | cloud playback speed relative to the default voice |
+| `TTS_PIPER_LENGTH_SCALE` | `1.15` | offline Piper duration multiplier. Lower values speak faster. |
+| `TTS_FALLBACK`, `TTS_VOICE`, `TTS_RATE` | auto, Samantha, 140 | the local fallback voice |
 | `SPEAKER_DEVICE`, `MIC_DEVICE` | None | device name substrings; None = system default |
 | `STT_ENGINE`, `STT_OPENAI_MODEL` | `openai`, `gpt-4o-transcribe` | or `gpt-4o-mini-transcribe` / `whisper-1`; `local` = offline Whisper |
 | `STT_TIMEOUT` | 2.5 s | wait for a transcript |

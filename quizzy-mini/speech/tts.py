@@ -101,6 +101,10 @@ class ReachyMiniPlayer:
         from .stt import resample
 
         self._stop.clear()
+        if len(samples) == 0:
+            return
+        audio = getattr(self.media, "audio", None)
+        wireless = getattr(getattr(self.media, "backend", None), "value", None) == "webrtc"
         out_rate = self.media.get_output_audio_samplerate()
         if out_rate and out_rate > 0 and out_rate != rate:
             samples, rate = resample(samples, rate, out_rate), out_rate
@@ -108,8 +112,7 @@ class ReachyMiniPlayer:
             self.media.start_playing()
             self._started = True
         # WebRTC creates its sender asynchronously after start_playing().
-        audio = getattr(self.media, "audio", None)
-        if getattr(getattr(self.media, "backend", None), "value", None) == "webrtc":
+        if wireless:
             deadline = time.monotonic() + 8
             while getattr(audio, "_appsrc", None) is None:
                 if self._stop.wait(0.05):
@@ -123,10 +126,11 @@ class ReachyMiniPlayer:
 
     def stop(self) -> None:
         self._stop.set()
-        try:
-            self.media.clear_player()
-        except Exception:  # older SDKs: nothing queued to clear
-            pass
+        if self._started:
+            try:
+                self.media.clear_player()
+            except Exception:  # older SDKs: nothing queued to clear
+                pass
 
 
 class FallbackTTS:
@@ -337,7 +341,8 @@ def make_local_tts(kind: str = "auto", *, voice: str | None = None, rate: int = 
 
 def make_tts(kind: str = "openai", *, voice: str | None = None, rate: int = 165, device: str | None = None,
              mini=None, fallback: str = "auto", openai_model: str = "gpt-4o-mini-tts",
-             openai_voice: str = "coral", instructions: str | None = None, timeout: float = 6.0) -> TTSEngine:
+             openai_voice: str = "coral", openai_speed: float = 1.0,
+             instructions: str | None = None, timeout: float = 6.0) -> TTSEngine:
     """Build the voice from config.TTS_ENGINE.
 
     "openai": the cloud voice with a local voice as fallback (the default).
@@ -358,7 +363,7 @@ def make_tts(kind: str = "openai", *, voice: str | None = None, rate: int = 165,
     except Exception as error:   # sounddevice missing or no such speaker
         log.warning("Cannot play cloud audio (%s); using the local voice", error)
         return local
-    cloud = OpenAITTS(player, client, model=openai_model, voice=openai_voice,
+    cloud = OpenAITTS(player, client, model=openai_model, voice=openai_voice, speed=openai_speed,
                       instructions=instructions if instructions is not None else HOST_INSTRUCTIONS, timeout=timeout)
     return FallbackTTS(cloud, local)
 

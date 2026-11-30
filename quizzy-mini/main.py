@@ -207,7 +207,16 @@ def run_integrated(args) -> None:
 
         ask_name = ask_player_name if speech is not None and speech.listener is not None else None
         is_speaking = (lambda: speech.is_speaking) if speech is not None else None
-        OperatorConsole(game, on_tick=poll_adapters, ask_name=ask_name, is_speaking=is_speaking).run()
+        def start_operator_window():
+            from operator_ui.operator_window import OperatorWindow
+
+            window = OperatorWindow()
+            stack.callback(window.close)
+            return window
+
+        operator = OperatorConsole(game, on_tick=poll_adapters, ask_name=ask_name, is_speaking=is_speaking)
+        window = None if args.operator_terminal else start_adapter("Operator window", start_operator_window)
+        operator.run(window)
 
 
 def main() -> None:
@@ -216,6 +225,7 @@ def main() -> None:
     parser.add_argument("--seats", type=Path, default=Path(__file__).with_name("seats.json"),
                         help="path to the calibrated vision seat map")
     parser.add_argument("--host", help="Reachy Mini IP or hostname for a wireless connection")
+    parser.add_argument("--operator-terminal", action="store_true", help="enter operator commands in the terminal")
     parser.add_argument("--vision-preview", action="store_true", help="show live seat and hand-raise detection")
     parser.add_argument("--camera", type=int, default=0, help="webcam index without Reachy Mini")
     args = parser.parse_args()

@@ -5,7 +5,7 @@ import unittest
 
 import config
 from game.game_controller import Attempt, GameController, GameState
-from game.question_bank import DIFFICULTIES, QuestionBank
+from game.question_bank import QuestionBank
 
 
 class GameTests(unittest.TestCase):
@@ -71,12 +71,13 @@ class GameTests(unittest.TestCase):
 
     def test_question_bank(self):
         bank = self.game.question_bank
-        questions = [bank.next_question() for _ in range(config.QUESTION_COUNT)]
-        self.assertEqual(len({question["id"] for question in questions}), 20)
+        self.assertEqual(len(bank.get_questions()), config.QUESTION_COUNT)
+        questions = list(iter(bank.next_question, None))
         levels = [question["difficulty"] for question in questions]
-        self.assertEqual(set(levels), set(DIFFICULTIES))
-        self.assertEqual(levels, sorted(levels, key=DIFFICULTIES.index))
-        self.assertIsNone(bank.next_question())
+        self.assertEqual(levels[:6], ["easy", "medium", "medium", "hard", "medium", "hard"])
+        self.assertEqual(levels.count("easy"), 1)
+        self.assertEqual(len(questions), len({question["id"] for question in questions}))
+        self.assertGreaterEqual(len(questions), config.WIN_SCORE)
 
     def test_steal_restricts_teams_until_the_next_question(self):
         self.start()

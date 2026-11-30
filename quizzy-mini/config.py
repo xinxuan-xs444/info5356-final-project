@@ -15,6 +15,7 @@ MAX_PLAYERS = 5
 MIN_PLAYERS = 4
 
 QUESTION_COUNT = 20
+OPENING_QUESTION_COUNTS = {"easy": 1, "medium": 2, "hard": 1}
 
 # Experimental conditions
 ADDRESSING_NAME = "name"
@@ -27,14 +28,15 @@ ADDRESSING_TEAM = "team"
 
 # Voice (text-to-speech)
 TTS_ENGINE = "openai"          # "openai" (cloud + local fallback) or a local-only: "say", "reachy", "pyttsx3", "print"
+TTS_OPENAI_SPEED = 1.08        # slightly faster than the default cloud voice
 TTS_OPENAI_MODEL = "gpt-4o-mini-tts"   # or "tts-1" (faster, no style control) / "tts-1-hd"
 TTS_OPENAI_VOICE = "coral"     # alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, ...
 TTS_INSTRUCTIONS = None        # None = the built-in game-show host style (speech/openai_api.py)
 TTS_TIMEOUT = 6.0              # seconds before a line falls back to the local voice
 TTS_FALLBACK = "auto"          # local voice: "auto" (say on macOS, pyttsx3 elsewhere), "say", "pyttsx3", "print"
 TTS_VOICE = "Samantha"         # macOS `say` voice for the fallback; list with: say -v '?'
-TTS_RATE = 130                 # words per minute for the fallback voice
-TTS_PIPER_LENGTH_SCALE = 1.25  # stretch each syllable for clearer question delivery
+TTS_RATE = 140                 # words per minute for the fallback voice
+TTS_PIPER_LENGTH_SCALE = 1.15  # stretch each syllable for clearer question delivery
 TTS_LINE_PAUSE = 0.3           # short pause between consecutive lines
 SPEAKER_DEVICE = None          # None = default, or a name substring such as "Reachy"
 MIC_DEVICE = None              # list devices with: python -m speech.demo devices

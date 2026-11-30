@@ -26,9 +26,16 @@ class OperatorConsole:
         self._intro_welcomed = False
         self._intro_request = None
         self._intro_results = Queue()
+        self.window = None
 
-    def run(self) -> None:
-        commands = Queue()
+    def notify(self, message: str) -> None:
+        print(message, flush=True)
+        if self.window is not None:
+            self.window.show_message(message)
+
+    def run(self, window=None) -> None:
+        self.window = window
+        commands = Queue() if window is None else window.commands
 
         def read_commands() -> None:
             try:
@@ -42,21 +49,26 @@ class OperatorConsole:
 
         print("Quizzy Mini's Math Showdown")
         print(HELP)
-        Thread(target=read_commands, daemon=True).start()
+        if window is None:
+            Thread(target=read_commands, daemon=True).start()
         try:
             while True:
+                if window is not None:
+                    window.pump(self.game)
+                try:
+                    command = commands.get(timeout=0.05)
+                except Empty:
+                    pass
+                else:
+                    if not self.execute(command):
+                        return
                 self.game.update()
                 self.poll_introductions()
                 if self.on_tick is not None:
                     self.on_tick()
-                try:
-                    command = commands.get(timeout=0.05)
-                except Empty:
-                    continue
-                if not self.execute(command):
-                    return
         finally:
             self.cancel_introductions()
+            self.window = None
 
     def introduce_players(self, argument: str) -> None:
         game = self.game
@@ -111,7 +123,7 @@ class OperatorConsole:
                 else:
                     self._intro_seats.insert(0, (seat, team))
                     self._intro_waiting = True
-                    print(f"Name not captured. Type player {seat} {team} NAME, or type intro to retry this seat.")
+                    self.notify(f"Name not captured. Type player {seat} {team} NAME, or type intro to retry this seat.")
 
         if self._intro_waiting or self.is_speaking():
             return
@@ -122,7 +134,7 @@ class OperatorConsole:
             canceled = Event()
             self._intro_request = (seat, team, canceled)
             self.game.emit("look_at_seat", seat=seat)
-            print(f"Asking player {seat} ({team}). To type the name, use player {seat} {team} NAME.")
+            self.notify(f"Asking player {seat} ({team}). To type the name, use player {seat} {team} NAME.")
             Thread(target=self._capture_name, args=(seat, canceled), daemon=True).start()
             return
 
@@ -158,7 +170,7 @@ class OperatorConsole:
             self._intro_request[2].set()
         if self._intro_waiting and seat == self._intro_seats[0][0]:
             self._intro_waiting = False
-        print(confirmation)
+        self.notify(confirmation)
         game.say(f"Nice to meet you, {name.split()[0]}!")
 
     def execute(self, command: str) -> bool:
@@ -190,9 +202,9 @@ class OperatorConsole:
                     raise ValueError("Enter the seat number, for example: buzz 2")
                 seat = int(argument)
                 if game.request_manual_buzz(seat):
-                    print(f"Manual buzz accepted for seat {seat}.")
+                    self.notify(f"Manual buzz accepted for seat {seat}.")
                 else:
-                    print(f"Manual buzz for seat {seat} queued until this window opens.")
+                    self.notify(f"Manual buzz for seat {seat} queued until this window opens.")
             elif action == "answer":
                 answer = float(argument)
                 if not math.isfinite(answer):
@@ -207,22 +219,23 @@ class OperatorConsole:
                 accepted = getattr(game, action)() is not False
             elif action == "status":
                 now = game.clock() if game.paused_at is None else game.paused_at
-                print(f"State: {game.state.name}{' (paused)' if game.paused_at is not None else ''}")
+                lines = [f"State: {game.state.name}{' (paused)' if game.paused_at is not None else ''}"]
                 for label, deadline in (("Game", game.game_deadline), ("Phase", game.phase_deadline)):
                     if deadline is not None:
-                        print(f"{label}: {max(0, deadline - now):.1f}s remaining")
+                        lines.append(f"{label}: {max(0, deadline - now):.1f}s remaining")
                 seats = game.eligible_seats()
                 if seats:
-                    print(f"Eligible seats: {', '.join(map(str, seats))}")
-                print(f"RED: {game.teams['red'].score} | BLUE: {game.teams['blue'].score}")
+                    lines.append(f"Eligible seats: {', '.join(map(str, seats))}")
+                lines.append(f"RED: {game.teams['red'].score} | BLUE: {game.teams['blue'].score}")
+                self.notify("\n".join(lines))
             elif action:
-                print(HELP)
+                self.notify(HELP)
         except ValueError as error:
-            print(error)
+            self.notify(str(error))
             return True
 
         if not accepted:
-            print("That command is unavailable in the current state.")
+            self.notify("That command is unavailable in the current state.")
         elif action in ("buzz", "answer", "correct", "incorrect", "skip", "pause", "resume", "reset"):
             logger.info("Manual command: %s %s", action, argument)
         return True
