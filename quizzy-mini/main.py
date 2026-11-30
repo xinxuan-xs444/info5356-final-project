@@ -143,7 +143,7 @@ def run_integrated(args) -> None:
             if board is not None:
                 board.pump()
 
-        OperatorConsole(game, on_tick=poll_adapters).run()
+        OperatorConsole(game, on_tick=poll_adapters, speech=speech).run()
 
 
 def main() -> None:

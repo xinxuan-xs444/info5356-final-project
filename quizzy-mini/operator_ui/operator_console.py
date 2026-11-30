@@ -11,15 +11,18 @@ from game.game_controller import GameController, GameState
 
 logger = logging.getLogger(__name__)
 HELP = (
-    "mode name|team | player SEAT red|blue NAME | start | buzz SEAT | "
+    "mode name|team | teams SEAT red|blue [SEAT red|blue ...] | introduce | "
+    "player SEAT red|blue NAME | intro SEAT red|blue | start | buzz SEAT | "
     "answer NUMBER | correct | incorrect | skip | status | pause | resume | reset | quit"
 )
 
 
 class OperatorConsole:
-    def __init__(self, game: GameController, *, on_tick=None) -> None:
+    def __init__(self, game: GameController, *, on_tick=None, speech=None) -> None:
         self.game = game
         self.on_tick = on_tick
+        self.speech = speech  # optional: lets "intro"/"introduce" ask for a name out loud
+        self._seat_teams: dict[int, str] = {}  # seat -> color, set by "teams", used by "introduce"
 
     def run(self) -> None:
         commands = Queue()
@@ -73,6 +76,73 @@ class OperatorConsole:
             elif action == "player":
                 seat, team, name = argument.split(maxsplit=2)
                 game.add_player(name, int(seat), team)
+                if self.speech is not None:
+                    # Always greet from the name actually registered, so a voice-assisted
+                    # "intro" that got corrected by hand still gets the right name spoken.
+                    self.speech.say(f"Nice to meet you, {name.strip().split()[0]}!")
+            elif action == "intro":
+                seat_text, team = argument.split(maxsplit=1)
+                seat = int(seat_text)
+                if game.state is not GameState.INTRODUCE:
+                    raise ValueError("Register players before starting")
+                if seat in game.players:
+                    raise ValueError(f"Seat {seat} is already registered")
+                if team.lower() not in game.teams:
+                    raise ValueError("Provide a team color (red or blue)")
+                if self.speech is None:
+                    raise ValueError("No speech service available; use: player SEAT COLOR NAME")
+                # announce=False: don't let Quizzy greet a name that might be mis-heard --
+                # the operator reviews it below and only "player ..." (typed or copied as-is)
+                # actually registers it and triggers the real greeting.
+                heard = self.speech.ask_name(seat, announce=False)
+                if heard:
+                    print(f'Heard: {heard!r}. If that is right, run: player {seat} {team} {heard}')
+                    print("If not, run the same command with the correct name instead.")
+                else:
+                    print(f"Didn't catch a name for seat {seat}. Run: player {seat} {team} <name>")
+            elif action == "teams":
+                tokens = argument.split()
+                if not tokens or len(tokens) % 2 != 0:
+                    raise ValueError("Usage: teams SEAT red|blue [SEAT red|blue ...]")
+                if game.state is not GameState.INTRODUCE:
+                    raise ValueError("Assign teams before starting")
+                mapping: dict[int, str] = {}
+                for i in range(0, len(tokens), 2):
+                    seat = int(tokens[i])
+                    color = tokens[i + 1].lower()
+                    if not 1 <= seat <= config.MAX_PLAYERS:
+                        raise ValueError(f"Choose seats from 1 to {config.MAX_PLAYERS}")
+                    if color not in game.teams:
+                        raise ValueError("Provide a team color (red or blue)")
+                    mapping[seat] = color
+                self._seat_teams = mapping
+                print("Teams set: " + ", ".join(f"seat {s}={c}" for s, c in sorted(mapping.items())))
+            elif action == "introduce":
+                if game.state is not GameState.INTRODUCE:
+                    raise ValueError("Register players before starting")
+                if self.speech is None:
+                    raise ValueError("No speech service available; use: player SEAT COLOR NAME")
+                if not self._seat_teams:
+                    raise ValueError("Assign teams first, e.g.: teams 1 red 2 red 3 blue 4 blue")
+                seats = sorted(s for s in self._seat_teams if s not in game.players)
+                if not seats:
+                    print("Everyone in the team list is already registered.")
+                else:
+                    self.speech.say(
+                        "Hi, I'm Quizzy! Before we begin, I'd love to meet all of you. "
+                        "Let's go around the table."
+                    )
+                    for seat in seats:
+                        team = self._seat_teams[seat]
+                        heard = self.speech.ask_name(
+                            seat, announce=False, prompt=f"Player {seat}, what's your name?"
+                        )
+                        if heard:
+                            print(f'Heard seat {seat}: {heard!r}. '
+                                  f'If that is right, run: player {seat} {team} {heard}')
+                        else:
+                            print(f"Didn't catch a name for seat {seat}. Run: player {seat} {team} <name>")
+                    print("Review each line above, then run the player commands (edit any wrong name).")
             elif action == "start":
                 game.start()
             elif action == "buzz":

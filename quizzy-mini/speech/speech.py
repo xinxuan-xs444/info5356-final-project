@@ -416,20 +416,26 @@ class SpeechService:
 
     # ------------------------------------------------------------ introductions
 
-    def ask_name(self, seat: int, *, attempts: int = 2, seconds: float = 6.0) -> str | None:
+    def ask_name(self, seat: int, *, attempts: int = 2, seconds: float = 6.0,
+                 announce: bool = True, prompt: str | None = None) -> str | None:
         """Ask the player in `seat` for their name and return it (None if not understood).
 
         Blocking; call it before game.start(), e.g. from an operator 'intro' command.
+        `announce=False` skips the "Nice to meet you" line -- use this when the caller wants
+        to let a human confirm or correct what was heard before Quizzy says any name out loud.
+        `prompt` overrides the default "Seat N, what's your first name?" line (e.g. to say
+        "Player N" instead) without changing the default for every other caller.
         """
         if self.listener is None:
             return None
-        self.say(f"Seat {seat}, what's your first name?")
+        self.say(prompt or f"Seat {seat}, what's your first name?")
         for attempt in range(attempts):
             self.wait_until_quiet(timeout=15)
             heard = self._listen(seconds, NAME_PROMPT, threading.Event())
             name = extract_name(heard.text)
             if name:
-                self.say(f"Nice to meet you, {name.split()[0]}!")
+                if announce:
+                    self.say(f"Nice to meet you, {name.split()[0]}!")
                 return name
             if attempt + 1 < attempts:
                 self.say("Sorry, could you say just your first name?")
