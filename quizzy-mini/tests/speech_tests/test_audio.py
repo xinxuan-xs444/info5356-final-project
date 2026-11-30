@@ -279,6 +279,22 @@ class FakeDevices(unittest.TestCase):
         recorder.close()
         media.stop_recording.assert_called_once()
 
+    def test_countdown_tone_uses_reachy_audio_samples(self):
+        from speech.tts import ReachyMiniPlayer
+
+        media = mock.MagicMock()
+        media.backend.value = "webrtc"
+        media.audio._appsrc = object()
+        media.get_output_audio_samplerate.return_value = 48000
+        player = ReachyMiniPlayer(mock.MagicMock(media=media))
+        player.play_countdown_tone()
+        media.start_playing.assert_called_once()
+        media.push_audio_sample.assert_called_once()
+        tone, = media.push_audio_sample.call_args.args
+        self.assertEqual(tone.dtype, np.float32)
+        self.assertAlmostEqual(len(tone) / 48000, 0.085)
+        self.assertGreater(float(np.max(tone)), 0.2)
+
     def test_reachy_tts_pushes_synthesized_audio(self):
         import wave
 

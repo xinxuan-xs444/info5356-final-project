@@ -61,6 +61,21 @@ class QuestionBank:
 
         self._regular = iter(groups["easy"][:EASY_OPENING_QUESTIONS] + groups["medium"])
         self._sudden_death = iter(groups["hard"])
+        self._climb_groups = {level: list(group) for level, group in groups.items()}
+        self._climb_positions = dict.fromkeys(DIFFICULTIES, 0)
+
+    def next_at_level(self, difficulty: str) -> dict:
+        """Choose another question at this level, reshuffling only after using the pool."""
+        group = self._climb_groups[difficulty]
+        index = self._climb_positions[difficulty]
+        if index == len(group):
+            last = group[-1]["id"]
+            self.rng.shuffle(group)
+            if len(group) > 1 and group[0]["id"] == last:
+                group[0], group[1] = group[1], group[0]
+            index = 0
+        self._climb_positions[difficulty] = index + 1
+        return group[index]
 
     def next_question(self, *, sudden_death: bool = False) -> dict | None:
         return next(self._sudden_death if sudden_death else self._regular, None)

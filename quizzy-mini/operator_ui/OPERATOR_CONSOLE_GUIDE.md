@@ -1,71 +1,44 @@
-# Operator console guide
+# Quizzy Mini Mountain Climb
 
-## Launch the game
+## Launch
 
-From the repository root, run this for a live session. Replace the seat-map path with the calibrated file for your setup.
-
-```powershell
-python quizzy-mini/main.py --seats path/to/seats.json
-```
-
-To rehearse without a robot, camera, microphone, or scoreboard window, run:
+From the repository root, run the game with your robot's address and the seat map for this group.
 
 ```powershell
-python quizzy-mini/main.py --keyboard-only
+python quizzy-mini/main.py --host 192.168.8.105 --seats quizzy-mini/seats-4.json
 ```
 
-For the live game, enter commands in the Quizzy Mini Operator Console window and press Enter.
-It displays the current stage, question, available seats, and command feedback. The terminal shows logs.
-Use `--operator-terminal` to enter live commands in the terminal, as in keyboard-only mode. You can use the keyboard to buzz or enter an answer if the camera or speech input misses it.
+The game window displays the team name, clock, climbing route, question, hint, and rankings. The separate operator window shows the stage, current question, and command feedback. The vision window shows calibrated seats and hand raises. The terminal logs robot and game activity. Use `--no-vision-preview` to hide that window or `--operator-terminal` to enter commands in the terminal.
 
-## Set up players
-
-Register four or five players. Use each seat number once, from 1 to 5. Split four players into two teams of two. For five players, put three on either team and two on the other. In a live session, the seat numbers must match the calibrated camera zones and the robot's head positions.
-
-With the microphone working, enter `intro` for seats 1–2 red and 3–4 blue. Quizzy asks each
-player for their first name in seat order. The player should speak after their prompt. For a different
-team order, enter the colors in seat order, for example `intro red blue red blue` or
-`intro red red blue blue red` for five players. If a name is missed, run the same command again to
-retry only the unregistered seats, or enter the missing name with `player SEAT red|blue NAME`.
-Enter `start` once all players are registered.
-
-To register names manually, enter these lines one at a time:
-
-```text
-mode name
-player 1 red Maya
-player 2 red Leo
-player 3 blue Sam
-player 4 blue Riley
-start
-```
-
-For five players, add `player 5 red Alex` before `start`. Use a five-seat camera calibration for a live game. From the repository root, run:
+Use a five-seat calibration for five-player hand detection. To create one, run the following from the `quizzy-mini` directory.
 
 ```powershell
-cd quizzy-mini
-python -m vision.demo --source reachy --players 5 --seats seats-5.json
+python -m vision.demo --source reachy --host 192.168.8.105 --players 5 --seats seats-5.json
 ```
 
-With all five players visible, press `c` to calibrate and `s` to save. Quit the demo, then run `python main.py --seats seats-5.json` from the same directory. Use `python -m calibration seats` to verify the head angles for your layout, including seat 5.
+With everyone seated and visible, press `c` to calibrate and `s` to save. Quit the demo before launching the game with the new file.
 
-Use `mode name` to address players by first name or `mode team` to address them by team. Choose the mode before `start`.
+## Start the climb
 
-## Run a round
+Quizzy asks for the team's name. The game window shows the name Quizzy heard, and the operator window shows it for review. Click **Confirm** or enter `confirm` to accept it. Enter `team 4 Peak Seekers` to replace it or `intro` to ask again. Use `players 5` to select five players. Quizzy greets the confirmed team. Once the name and player count are ready, click **Start climb** or enter `start` in the operator window.
 
-1. During `[THINK]`, let players discuss the question. Wait for the buzz prompt.
-2. If the camera misses a hand raise, type `buzz <SEAT#>` (using the player's seat) while buzzing is open. The console accepts manual buzzes during the initial window, a steal, or the teaching buzz window. If Quizzy is still announcing that window, the command queues for that window. Only the opposing team can buzz on a steal.
-3. Wait for the console to call on the player and show `[JUDGE]`. If speech input misses the answer, enter the number they said, such as `answer 12`. Use `correct` or `incorrect` when you need to enter your own judgment.
-4. If the first answer is wrong, follow the steal prompt and wait for the other team to buzz. Use `status` to check the eligible seats and time remaining.
+Every group has five minutes. Two correct easy answers, two correct medium answers, and one correct hard answer reach the summit. Each climb advances one step per correct answer. All finished sessions appear in the local rankings, including timeouts at 5:00. Results sort by whole elapsed seconds, then by correct answers from most to fewest. Matching times and scores share a rank.
 
-## Session controls
+## Answer questions
 
-| Command | What it does |
+1. After Quizzy finishes the question, players have 30 seconds to raise a hand and answer. Quizzy calls on the team before listening for its answer.
+2. A wrong answer or an expired first window triggers a hint. The hint appears alongside the question. After Quizzy reads it, the team has 15 seconds for one final attempt.
+3. After a failed final attempt, Quizzy gives the answer and explains the solution before asking another question at the same difficulty. If the game timer expires, Quizzy explains the unanswered question.
+
+If vision misses a hand raise, enter `buzz SEAT`, for example `buzz 2`. The operator sees the transcript and the interpreted number before any spoken answer is scored. Click **Confirm** to submit it, **Reject** to listen again without using an attempt, or enter `answer NUMBER` to submit a correction. If no number was recognized, enter the number manually or reject the transcription. Use `correct` or `incorrect` to enter an operator judgment. Quizzy repeats the judged number with a short, calm response when it is incorrect. The worked solution replaces the question on the game screen while Quizzy explains it. Both clocks continue during operator review and ordinary speech. During play, the only automatic pause is while Quizzy reveals the answer and explains the solution. Only the timer closest to expiry beeps, once per second in its final five seconds. The tones play through Reachy Mini's speaker.
+
+| Command | Action |
 | --- | --- |
-| `status` | Show the current state, remaining time, eligible seats when available, and scores. |
-| `pause` / `resume` | Freeze or resume the game timers. The game rejects buzzes and answers while paused. |
-| `skip` | Move to the next question during an active, unpaused game. |
-| `reset` | Clear scores and player registrations. Register everyone again before starting a new game. |
-| `quit` | Exit the console and shut down the connected modules. |
+| `status` | Show the stage, climb progress, and elapsed time. |
+| `pause` / `resume` | Freeze or resume the timers. |
+| `skip` | Replace the current question at the same difficulty. |
+| `reset` | Start setup for a new group and keep existing rankings. |
+| `clear rankings` | Delete saved results. In the operator window, use **Reset rankings** and confirm. |
+| `quit` | Close the game and release the robot and camera. |
 
-If the console says a command is unavailable, run `status` and check the current phase. A buzz may have closed, or a spoken answer may already have advanced the game.
+To rehearse with the terminal only, run `python quizzy-mini/main.py --keyboard-only` from the repository root. Use the operator commands above to play without hardware.

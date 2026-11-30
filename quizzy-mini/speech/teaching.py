@@ -65,16 +65,21 @@ class TeachingCoach:
             line += f" {self._pick('praise', _PRAISE)}, {address}!"
         return line
 
-    def answer_feedback(self, correct: bool) -> str:
-        verdict = "Correct!" if correct else "That's incorrect..."
-        key = "correct_reaction" if correct else "incorrect_reaction"
-        reaction = self.llm.answer_reaction(correct, self._last.get(key)) if self.llm.available else None
+    def answer_feedback(self, correct: bool, value: float | None = None) -> str:
+        if not correct:
+            comfort = self._pick("wrong_answer_comfort", ["That's okay.", "No worries."])
+            if value is None:
+                return f"Not quite. {comfort}"
+            template = self._pick("numeric_verdict", ["{number} is not correct.", "{number} is incorrect."])
+            verdict = template.format(number=f"{value:.15g}")
+            return f"{verdict} {comfort}"
+
+        key = "correct_reaction"
+        reaction = self.llm.answer_reaction(True, self._last.get(key)) if self.llm.available else None
         if reaction is None:
-            options = (["Well done!", "Nice work!", "Great thinking!", "You got it!"] if correct
-                       else ["Good try.", "I appreciate the effort.", "That was a tricky one.", "Keep at it."])
-            reaction = self._pick(key, options)
+            reaction = self._pick(key, ["Well done!", "Nice work!", "Great thinking!", "You got it!"])
         self._last[key] = reaction
-        return f"{verdict} {reaction}"
+        return f"Correct! {reaction}"
 
     def feedback_incorrect(self) -> str:
         """Short and neutral: never reveals the answer, because the other team may steal."""

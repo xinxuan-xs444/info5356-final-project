@@ -78,12 +78,23 @@ class Coach(unittest.TestCase):
         self.assertEqual(coach.answer_feedback(True), "Correct! Marvelous thinking!")
         self.assertNotEqual(coach.answer_feedback(True), "Correct! Marvelous thinking!")
 
-    def test_answer_feedback_falls_back_to_varied_encouragement(self):
+    def test_wrong_feedback_is_short_and_never_uses_ai_praise(self):
+        calls = []
+        llm = LLMHelper("http://x", "m", transport=fake_transport("Well done!", calls=calls))
+        coach = TeachingCoach(llm)
+        first = coach.answer_feedback(False, -14.125)
+        second = coach.answer_feedback(False, -14.125)
+        for line in (first, second):
+            self.assertIn(line.split(". ")[0], ("-14.125 is incorrect", "-14.125 is not correct"))
+            self.assertTrue(line.endswith(("That's okay.", "No worries.")))
+            self.assertLessEqual(len(line.split()), 6)
+        self.assertNotEqual(first, second)
+        self.assertEqual(calls, [])
+
+    def test_wrong_feedback_without_a_number_stays_gentle(self):
         first = self.coach.answer_feedback(False)
         second = self.coach.answer_feedback(False)
-        self.assertTrue(first.startswith("That's incorrect... "))
-        self.assertTrue(second.startswith("That's incorrect... "))
-        self.assertNotEqual(first, second)
+        self.assertEqual({first, second}, {"Not quite. That's okay.", "Not quite. No worries."})
 
     def test_script_order(self):
         script = self.coach.script(PIZZA)

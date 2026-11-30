@@ -2,12 +2,17 @@
 
 import argparse
 import logging
+import sys
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from queue import Empty, Queue
 
-from game.game_controller import GameController, GameState
-from operator_ui.operator_console import OperatorConsole
+import config
+from game.climb import ClimbGame
+from game.climb_ranking import ClimbRanking
+from game.game_controller import GameController
+from operator_ui.climb_console import CLIMB_COMMANDS, ClimbConsole
 
 log = logging.getLogger(__name__)
 
@@ -16,7 +21,12 @@ def terminal_output(event, **data) -> None:
     if event == "say":
         print(data["text"])
     elif event == "answer_feedback":
-        print("Correct!" if data["correct"] else "That's incorrect...")
+        if data["correct"]:
+            print("Correct!")
+        elif "value" in data:
+            print(f"{data['value']:.15g} is incorrect.")
+        else:
+            print("That's incorrect...")
     elif event == "state":
         print(f"[{data['state']}]")
     elif event == "score":
@@ -28,7 +38,7 @@ def terminal_output(event, **data) -> None:
 
 
 def create_game(*, speech=None, vision=None, robot=None, board=None,
-                buzzes=None, answers=None, countdown_beep=None) -> GameController:
+                buzzes=None, answers=None, controller=GameController):
     """Route controller events to the available adapters on the game thread."""
     camera_ready = True
 
@@ -38,20 +48,17 @@ def create_game(*, speech=None, vision=None, robot=None, board=None,
             camera_ready = robot is None or robot.look_neutral()
             if board is not None:
                 board.show_question(data["question"])
+        if event == "look_neutral":
+            camera_ready = robot is None or robot.look_neutral()
         if vision is not None and event in ("state", "reset"):
             vision.close_buzz()
-            next_result(buzzes)
+            clear_results(buzzes)
         if event in ("state", "reset", "answer_open"):
-            next_result(answers)
+            clear_results(answers)
         terminal_output(event, **data)
         if speech is not None:
             speech.handle_event(event, **data)
-        if event == "countdown_beep":
-            if countdown_beep is None:
-                print("\a", end="", flush=True)
-            else:
-                countdown_beep()
-        elif event == "buzz_prepare":
+        if event == "buzz_prepare":
             # Prepare the camera and finish the gesture before the game starts the timer.
             camera_ready = robot is None or robot.look_neutral()
             if robot is not None:
@@ -78,7 +85,7 @@ def create_game(*, speech=None, vision=None, robot=None, board=None,
                 robot.reset()
 
     is_speaking = (lambda: speech.is_speaking) if speech is not None else None
-    game = GameController(emit=output, is_speaking=is_speaking)
+    game = controller(emit=output, is_speaking=is_speaking)
     if speech is not None:
         speech.question_provider = lambda: game.round.question if game.round else None
     return game
@@ -91,6 +98,11 @@ def next_result(results):
         except Empty:
             pass
     return None
+
+
+def clear_results(results):
+    while next_result(results) is not None:
+        pass
 
 
 def start_adapter(name, start):
@@ -120,8 +132,7 @@ def start_vision(stack, mini, args, on_buzz):
 
 def run_integrated(args) -> None:
     from robot_motion import RobotMotion
-    from speech import apply_answer, build_speech_service
-    from speech.tts import ReachyMiniPlayer
+    from speech import build_speech_service
 
     def connect_robot():
         from reachy_mini import ReachyMini
@@ -132,24 +143,16 @@ def run_integrated(args) -> None:
         return stack.enter_context(ReachyMini(**options))
 
     def start_speech():
-        service = build_speech_service(mini=mini, on_answer=answers.put)
+        service = build_speech_service(mini=mini, on_answer=answers.put, review_inputs=True)
         stack.callback(service.stop)
         return service.start()
 
-    def start_board():
-        from scoreboard import Scoreboard
-
-        board = Scoreboard()
-        stack.callback(board.close)
-        return board
-
-    buzzes, answers = Queue(), Queue()
+    buzzes, answers, commands = Queue(), Queue(), Queue()
     with ExitStack() as stack:
         mini = start_adapter("Reachy Mini", connect_robot)
         # Idle head motion would move the camera out of its calibrated position during buzzing.
         robot = stack.enter_context(RobotMotion(mini=mini, dry_run=mini is None,
                                                idle_interval=float("inf")))
-        board = start_adapter("Scoreboard", start_board)
         speech = start_adapter("Speech", start_speech)
         vision = start_adapter("Vision", lambda: start_vision(stack, mini, args, buzzes.put))
         preview = None
@@ -158,25 +161,22 @@ def run_integrated(args) -> None:
 
             preview = start_adapter("Vision preview", lambda: stack.enter_context(VisionPreview(vision)))
 
-        countdown_beep = None
-        if mini is not None:
-            import numpy as np
+        ranking = ClimbRanking(Path(__file__).with_name("quizzy-climb.sqlite3"))
+        stack.callback(ranking.close)
+        seat_capacity = config.MAX_PLAYERS
+        if vision is not None and 5 not in vision.seat_map.seat_ids:
+            seat_capacity = 4
 
-            player = ReachyMiniPlayer(mini)
-            rate = 16000
-            seconds = np.arange(rate // 8) / rate
-            tone = (0.18 * np.sin(2 * np.pi * 880 * seconds)
-                    * np.sin(8 * np.pi * seconds) ** 2).astype(np.float32)
+        def start_climb_window():
+            from climb_window import ClimbWindow
 
-            def countdown_beep():
-                try:
-                    player.play(tone, rate, wait=False)
-                except Exception as error:
-                    log.warning("Countdown tone failed (%s)", error)
-                    print("\a", end="", flush=True)
+            window = ClimbWindow(commands, ranking)
+            stack.callback(window.close)
+            return window
 
-        game = create_game(speech=speech, vision=vision, robot=robot, board=board,
-                           buzzes=buzzes, answers=answers, countdown_beep=countdown_beep)
+        climb_window = start_adapter("Game window", start_climb_window)
+        game = create_game(speech=speech, vision=vision, robot=robot, buzzes=buzzes, answers=answers,
+                           controller=partial(ClimbGame, ranking=ranking))
 
         def poll_adapters():
             buzz = next_result(buzzes)
@@ -189,34 +189,27 @@ def run_integrated(args) -> None:
                     vision.reopen()
             answer = next_result(answers)
             if answer is not None:
-                apply_answer(game, answer)
-            if board is not None:
-                status = None
-                if game.state is GameState.END:
-                    status = f"{game.winner.title()} team wins!" if game.winner else "Game over"
-                elif game.sudden_death:
-                    status = "Sudden death"
-                board.show_game_time(game.remaining_game_time(), status=status)
-                board.pump()
+                operator.receive_answer(answer)
+            if climb_window is not None:
+                climb_window.pump(game)
             if preview is not None:
                 preview.pump()
 
-        def ask_player_name(seat, canceled):
-            return speech.ask_name(seat, cancel=canceled, greet=False,
-                                   on_listening=lambda: print(f"Listening for player {seat} now.", flush=True))
+        ask_name = speech.ask_team_name if speech is not None and speech.listener is not None else None
 
-        ask_name = ask_player_name if speech is not None and speech.listener is not None else None
-        is_speaking = (lambda: speech.is_speaking) if speech is not None else None
         def start_operator_window():
             from operator_ui.operator_window import OperatorWindow
 
-            window = OperatorWindow()
+            window = OperatorWindow(commands=commands, help_text=CLIMB_COMMANDS, review_inputs=True)
             stack.callback(window.close)
             return window
 
-        operator = OperatorConsole(game, on_tick=poll_adapters, ask_name=ask_name, is_speaking=is_speaking)
+        operator = ClimbConsole(game, on_tick=poll_adapters, ask_team_name=ask_name,
+                                seat_capacity=seat_capacity)
+        stack.callback(operator.cancel_introductions)
         window = None if args.operator_terminal else start_adapter("Operator window", start_operator_window)
-        operator.run(window)
+        operator.introduce_players()
+        operator.run(window, commands=commands)
 
 
 def main() -> None:
@@ -226,13 +219,16 @@ def main() -> None:
                         help="path to the calibrated vision seat map")
     parser.add_argument("--host", help="Reachy Mini IP or hostname for a wireless connection")
     parser.add_argument("--operator-terminal", action="store_true", help="enter operator commands in the terminal")
-    parser.add_argument("--vision-preview", action="store_true", help="show live seat and hand-raise detection")
+    parser.add_argument("--vision-preview", action=argparse.BooleanOptionalAction, default=True,
+                        help="show live seat and hand-raise detection")
     parser.add_argument("--camera", type=int, default=0, help="webcam index without Reachy Mini")
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s")
     try:
         if args.keyboard_only:
-            OperatorConsole(create_game()).run()
+            ClimbConsole(create_game(controller=ClimbGame)).run()
         else:
             run_integrated(args)
     except KeyboardInterrupt:

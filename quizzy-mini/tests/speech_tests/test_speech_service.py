@@ -1,11 +1,12 @@
 """SpeechService threading and answer-window behavior, with fake audio."""
 
 import queue
+import threading
 import time
 import unittest
 
 from speech.llm import LLMHelper
-from speech.speech import ANSWER, DONT_KNOW, TAKE_YOUR_TIME, UNCLEAR_LINE, SpeechService
+from speech.speech import ANSWER, DONT_KNOW, TAKE_YOUR_TIME, UNCLEAR_LINE, UNPARSED, SpeechService
 
 from .helpers import PromptListener, QuietTTS, wait_for
 
@@ -39,6 +40,52 @@ class ServiceTestCase(unittest.TestCase):
 
     def next_answer(self, timeout=3.0):
         return self.answers.get(timeout=timeout)
+
+
+
+
+class CountdownTones(ServiceTestCase):
+    def test_countdown_is_dropped_during_speech_and_plays_when_idle(self):
+        played = threading.Event()
+        service = self.make(tts=QuietTTS(seconds_per_word=0.06), countdown_tone=played.set)
+        service.say("Listen to this question")
+        service.handle_event("countdown_beep")
+        self.assertTrue(service.wait_until_quiet(2))
+        self.assertFalse(played.is_set())
+        service.handle_event("countdown_beep")
+        self.assertTrue(played.wait(1))
+
+    def test_speech_waits_until_an_active_countdown_tone_finishes(self):
+        tone_started = threading.Event()
+        tone_done = threading.Event()
+
+        def play():
+            tone_started.set()
+            tone_done.wait(2)
+
+        service = self.make(countdown_tone=play)
+        self.addCleanup(tone_done.set)
+        service.handle_event("countdown_beep")
+        self.assertTrue(tone_started.wait(1))
+        self.assertFalse(service.is_speaking)
+        service.say("Next question")
+        self.assertTrue(service.is_speaking)
+        self.assertEqual(self.tts.spoken, [])
+        tone_done.set()
+        self.assertTrue(service.wait_until_quiet(2))
+        self.assertEqual(self.tts.spoken, ["Next question"])
+
+
+class ReviewInput(ServiceTestCase):
+    def test_unparsed_transcript_is_forwarded_for_operator_review(self):
+        service = self.make(answers=["Could you repeat the question?"], review_inputs=True)
+        service.handle_event("question", question=QUESTION)
+        service.handle_event("answer_open", seat=4, timeout=2.5, window_id=12)
+        heard = self.next_answer()
+        self.assertEqual(heard.kind, UNPARSED)
+        self.assertEqual(heard.window_id, 12)
+        self.assertEqual(heard.text, "Could you repeat the question?")
+        self.assertEqual(self.tts.spoken, [])
 
 
 class Speaking(ServiceTestCase):

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -44,6 +45,7 @@ log = logging.getLogger(__name__)
 
 ANSWER = "answer"
 DONT_KNOW = "dont_know"
+UNPARSED = "unparsed"
 UNCLEAR_LINE = "Sorry, I didn't catch that. Can you say just the number?"
 TAKE_YOUR_TIME = ["Take your time.", "No rush, think it through.", "Take your time, you've got this."]
 
@@ -59,6 +61,12 @@ class HeardAnswer:
     confidence: float
     source: str               # "parser" or "llm"
     latency: float            # seconds from the window opening to this result
+    window_id: int | None = None
+
+
+@dataclass(frozen=True)
+class _CountdownTone:
+    expires_at: float
 
 
 @dataclass
@@ -68,6 +76,7 @@ class _Job:
     seat: int | None = None
     deadline: float | None = None
     opened_at: float = 0.0
+    window_id: int | None = None
 
 
 class SpeechService:
@@ -81,6 +90,8 @@ class SpeechService:
         clock: Callable[[], float] = time.monotonic,
         max_repeats: int | None = None,
         repeat_states: tuple[str, ...] | None = None,
+        review_inputs: bool = False,
+        countdown_tone: Callable[[], None] | None = None,
         min_confidence: float | None = None,
         transcribe_budget: float | None = None,
         line_pause: float | None = None,
@@ -98,6 +109,8 @@ class SpeechService:
         self.clock = clock
         self.max_repeats = config.MAX_REPEATS if max_repeats is None else max_repeats
         self.repeat_states = tuple(config.REPEAT_LISTEN_STATES if repeat_states is None else repeat_states)
+        self.review_inputs = review_inputs
+        self._countdown_tone = countdown_tone
         self.min_confidence = config.ANSWER_MIN_CONFIDENCE if min_confidence is None else min_confidence
         self.transcribe_budget = config.STT_TRANSCRIBE_BUDGET if transcribe_budget is None else transcribe_budget
         self.question_provider = question_provider
@@ -178,6 +191,11 @@ class SpeechService:
         if not self._running:                    # not started: speak inline (handy in scripts)
             self._drain_inline()
 
+    def _queue_countdown_tone(self) -> None:
+        with self._quiet:
+            if self._countdown_tone is not None and self._running and not self._pending:
+                self._lines.put((self._speech_generation, _CountdownTone(self.clock() + 0.5)))
+
     @property
     def is_speaking(self) -> bool:
         with self._quiet:
@@ -198,11 +216,11 @@ class SpeechService:
                 item = self._lines.get_nowait()
             except queue.Empty:
                 break
-            if item is not None:
-                dropped += 1
-            else:
+            if item is None:
                 self._lines.put(None)            # keep the stop signal
                 break
+            if not isinstance(item[1], _CountdownTone):
+                dropped += 1
         with self._quiet:
             self._pending = max(0, self._pending - dropped)
             self._quiet.notify_all()
@@ -230,12 +248,26 @@ class SpeechService:
                 self._pending = max(0, self._pending - 1)
                 self._quiet.notify_all()
 
+    def _play_countdown_tone(self, generation: int, tone: _CountdownTone) -> None:
+        with self._quiet:
+            play = self._countdown_tone
+            if (play is None or not self._running or self._pending
+                    or generation != self._speech_generation or self.clock() >= tone.expires_at):
+                return
+        try:
+            play()
+        except Exception as error:
+            log.warning("Reachy Mini countdown tone could not play: %s", error)
+
     def _speak_loop(self) -> None:
         while True:
-            text = self._lines.get()
-            if text is None:
+            item = self._lines.get()
+            if item is None:
                 return
-            self._speak_one(text)
+            if isinstance(item[1], _CountdownTone):
+                self._play_countdown_tone(*item)
+                continue
+            self._speak_one(item)
             if self.line_pause and not self._lines.empty():
                 time.sleep(self.line_pause)          # a short breath between lines sounds less robotic
 
@@ -245,7 +277,7 @@ class SpeechService:
                 text = self._lines.get_nowait()
             except queue.Empty:
                 return
-            if text is not None:
+            if text is not None and not isinstance(text[1], _CountdownTone):
                 self._speak_one(text)
 
     # ------------------------------------------------------------ game events
@@ -257,9 +289,12 @@ class SpeechService:
             self.say(text)
             if text and text == self._mini_question():
                 self._set_prompt(text)
+        elif event == "countdown_beep":
+            self._queue_countdown_tone()
         elif event == "answer_feedback":
             correct = data["correct"]
-            self._enqueue_line(lambda: self._coach.answer_feedback(correct))
+            value = data.get("value")
+            self._enqueue_line(lambda: self._coach.answer_feedback(correct, value))
         elif event == "explain_wrong_answer" and self.llm.available:
             question, value = data["question"], data["value"]
             self._enqueue_line(lambda: self._coach.explain_wrong_answer(question, value))
@@ -271,7 +306,7 @@ class SpeechService:
             timeout = float(data.get("timeout", config.ANSWER_DURATION))
             now = self.clock()
             self._set_job(_Job(ANSWER, threading.Event(), seat=data.get("seat"),
-                               deadline=now + timeout, opened_at=now))
+                               deadline=now + timeout, opened_at=now, window_id=data.get("window_id")))
         elif event == "state":
             state = data.get("state")
             if state == "JUDGE":
@@ -371,7 +406,9 @@ class SpeechService:
                 log.info("Seat %s: answer window closed with nothing usable heard", job.seat)
                 return
             # If the player is quiet for a while, Quizzy says "Take your time." once, then keeps listening.
-            nudge_after = self.encourage_after if not encouraged and remaining > self.encourage_after + 3 else None
+            nudge_after = None
+            if not self.review_inputs and not encouraged and remaining > self.encourage_after + 3:
+                nudge_after = self.encourage_after
             heard = self._listen(remaining, NUMBER_PROMPT, job.cancel, start_timeout=nudge_after)
             if not self._current(job):
                 return
@@ -384,7 +421,7 @@ class SpeechService:
             if result.intent is Intent.ANSWER and result.confidence >= self.min_confidence:
                 self._deliver(job, ANSWER, result.value, heard.text, result.confidence, "parser")
                 return
-            if result.intent is Intent.REPEAT:
+            if result.intent is Intent.REPEAT and not self.review_inputs:
                 self.repeat_question()
                 continue
             if result.intent is Intent.DONT_KNOW:
@@ -395,10 +432,13 @@ class SpeechService:
                 if value is not None:
                     self._deliver(job, ANSWER, value, heard.text, 0.6, "llm")
                     return
-                if not asked_for_number:
+                if not self.review_inputs and not asked_for_number:
                     asked_for_number = True
                     self.say(UNCLEAR_LINE)
                     continue
+            if self.review_inputs and heard.text.strip():
+                self._deliver(job, UNPARSED, None, heard.text, result.confidence, "parser")
+                return
             # Silence, or still unclear after asking once: keep listening until the window closes.
 
     def _encouragement(self) -> str:
@@ -419,7 +459,8 @@ class SpeechService:
     def _deliver(self, job: _Job, kind: str, value: float | None, text: str, confidence: float, source: str) -> None:
         if not self._current(job):
             return
-        heard = HeardAnswer(job.seat, kind, value, text, confidence, source, self.clock() - job.opened_at)
+        heard = HeardAnswer(job.seat, kind, value, text, confidence, source, self.clock() - job.opened_at,
+                            window_id=job.window_id)
         log.info("Seat %s answered %s (%s via %s, %.1fs)", job.seat, value if kind == ANSWER else kind,
                  repr(text), source, heard.latency)
         self.on_answer(heard)
@@ -438,6 +479,23 @@ class SpeechService:
             self.repeat_question()
 
     # ------------------------------------------------------------ introductions
+
+    def ask_team_name(self, cancel: threading.Event) -> str | None:
+        """Ask for a team name, which may be more than one word."""
+        if self.listener is None or cancel.is_set():
+            return None
+        self.say("Welcome to Quizzy Mini's Mountain Climb! What is your team name?")
+        while not cancel.is_set() and not self.wait_until_quiet(timeout=0.1):
+            pass
+        if cancel.is_set():
+            return None
+        heard = self._listen(8.0, "Listen for the team's chosen name, which can be several words.", cancel)
+        if cancel.is_set():
+            return None
+        text = " ".join(heard.text.split()).strip(' .!?"')
+        name = re.sub(r"^(?:our team(?:'s)? name is|our team is|we are|we're)\s+",
+                      "", text, flags=re.IGNORECASE)
+        return name if name and len(name) <= 40 and re.search(r"\w", name) else None
 
     def ask_name(self, seat: int, *, attempts: int = 2, seconds: float = 6.0,
                  cancel: threading.Event | None = None, greet: bool = True,
@@ -492,7 +550,7 @@ class _AnyEvent:
 
 
 def build_speech_service(*, mini=None, on_answer: Callable[[HeardAnswer], None] | None = None,
-                         listen: bool = True, question_provider=None) -> SpeechService:
+                         listen: bool = True, question_provider=None, review_inputs=False) -> SpeechService:
     """Create a SpeechService from config.py (OpenAI voice, transcription and chat by default).
 
     Pass `mini` (a connected ReachyMini) to use the robot's speaker and microphones; without it
@@ -500,7 +558,7 @@ def build_speech_service(*, mini=None, on_answer: Callable[[HeardAnswer], None] 
     local voice / printed lines and keyboard answers instead of stopping the game.
     """
     from .stt import make_listener
-    from .tts import make_tts
+    from .tts import ReachyMiniPlayer, make_tts
 
     c = lambda name, default: getattr(config, name, default)   # noqa: E731
     tts = make_tts(c("TTS_ENGINE", "openai"), voice=c("TTS_VOICE", None), rate=c("TTS_RATE", 140),
@@ -523,7 +581,10 @@ def build_speech_service(*, mini=None, on_answer: Callable[[HeardAnswer], None] 
             log.warning("Speech input disabled (%s). Type answers in the operator console.", error)
             listener = None
     llm = LLMHelper.from_config(c("LLM_PROVIDER", "openai"), c("LLM_MODEL", None), c("LLM_TIMEOUT", 4.0))
+    countdown_tone = ReachyMiniPlayer(mini).play_countdown_tone if mini is not None else None
     return SpeechService(tts, listener, llm=llm, on_answer=on_answer, question_provider=question_provider,
+                         countdown_tone=countdown_tone,
+                         repeat_states=() if review_inputs else None, review_inputs=review_inputs,
                          transcribe_budget=c("STT_TRANSCRIBE_BUDGET", 2.5))
 
 

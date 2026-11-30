@@ -16,6 +16,9 @@ HELP = (
 
 
 class OperatorConsole:
+    help_text = HELP
+    title = "Quizzy Mini's Math Showdown"
+
     def __init__(self, game: GameController, *, on_tick=None, ask_name=None, is_speaking=None) -> None:
         self.game = game
         self.on_tick = on_tick
@@ -33,9 +36,10 @@ class OperatorConsole:
         if self.window is not None:
             self.window.show_message(message)
 
-    def run(self, window=None) -> None:
+    def run(self, window=None, *, commands=None) -> None:
         self.window = window
-        commands = Queue() if window is None else window.commands
+        if commands is None:
+            commands = Queue() if window is None else window.commands
 
         def read_commands() -> None:
             try:
@@ -47,8 +51,8 @@ class OperatorConsole:
             except EOFError:
                 commands.put("quit")
 
-        print("Quizzy Mini's Math Showdown")
-        print(HELP)
+        print(self.title)
+        print(self.help_text)
         if window is None:
             Thread(target=read_commands, daemon=True).start()
         try:
@@ -229,7 +233,7 @@ class OperatorConsole:
                 lines.append(f"RED: {game.teams['red'].score} | BLUE: {game.teams['blue'].score}")
                 self.notify("\n".join(lines))
             elif action:
-                self.notify(HELP)
+                self.notify(self.help_text)
         except ValueError as error:
             self.notify(str(error))
             return True

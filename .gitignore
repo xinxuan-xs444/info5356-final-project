@@ -225,3 +225,6 @@ __marimo__/
 # Vision module
 *.pt
 events*.jsonl
+
+# Local mountain-climb results
+quizzy-climb.sqlite3*

@@ -97,7 +97,7 @@ class ReachyMiniPlayer:
         self._stop = threading.Event()
         self._started = False
 
-    def play(self, samples, rate: int, *, wait: bool = True) -> None:
+    def play(self, samples, rate: int, *, wait: bool = True, ready_timeout: float = 8) -> None:
         from .stt import resample
 
         self._stop.clear()
@@ -113,16 +113,27 @@ class ReachyMiniPlayer:
             self._started = True
         # WebRTC creates its sender asynchronously after start_playing().
         if wireless:
-            deadline = time.monotonic() + 8
+            deadline = time.monotonic() + ready_timeout
             while getattr(audio, "_appsrc", None) is None:
-                if self._stop.wait(0.05):
-                    return
-                if not wait or time.monotonic() >= deadline:
+                remaining = deadline - time.monotonic()
+                if not wait or remaining <= 0:
                     raise RuntimeError("Reachy Mini WebRTC speaker did not become ready")
+                if self._stop.wait(min(0.05, remaining)):
+                    return
         self.media.push_audio_sample(samples)
         # push_audio_sample returns at once; wait for playback (interruptible) plus a small tail.
         if wait:
             self._stop.wait(len(samples) / rate + 0.15)
+
+    def play_countdown_tone(self) -> None:
+        import numpy as np
+
+        rate = 16000
+        length = int(rate * 0.085)
+        samples = np.arange(length)
+        envelope = np.minimum(1.0, np.minimum(samples, length - 1 - samples) / (rate * 0.005))
+        tone = 0.25 * np.sin(samples * (2 * np.pi * 880 / rate)) * envelope
+        self.play(tone.astype(np.float32), rate, ready_timeout=0)
 
     def stop(self) -> None:
         self._stop.set()
