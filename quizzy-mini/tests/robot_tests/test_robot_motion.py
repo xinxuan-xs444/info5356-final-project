@@ -122,6 +122,45 @@ def test_set_score_moves_the_right_teams_antenna(robot):
     assert last_antenna["angle"] == pytest.approx(config.ANTENNA_SCORE_ANGLES[3])
 
 
+def test_score_update_moves_only_the_scoring_antenna(robot):
+    robot.reset()
+    game = create_game(robot=robot)
+    prior_events = len(events(robot))
+
+    game.teams["red"].add_point()
+    game.publish_scores()
+
+    score_moves = events(robot)[prior_events:]
+    assert [(e["team"], e["angle"]) for e in score_moves] == [("red", -68.0)]
+
+
+def test_buzz_gesture_stays_within_score_positions(robot):
+    robot.reset()
+    prior_events = len(events(robot))
+    robot.wiggle_antennas()
+    movement = [(e["team"], e["angle"]) for e in events(robot)[prior_events:]]
+    assert movement == [("red", -73.0), ("red", -85.0), ("blue", 73.0), ("blue", 85.0)]
+
+
+def test_motor_communication_failure_stops_the_wiggle():
+    class UnresponsiveMini:
+        commands = 0
+
+        def get_current_joint_positions(self):
+            return [], [0.0, 0.0]
+
+        def goto_target(self, **kwargs):
+            self.commands += 1
+            raise RuntimeError("Motor communication error")
+
+    mini = UnresponsiveMini()
+    with RobotMotion(mini=mini) as live_robot:
+        live_robot.wiggle_antennas()
+        live_robot.set_score('red', 1)
+        assert not live_robot.look_neutral()
+        assert mini.commands == 1
+
+
 def test_set_score_clamps_to_the_configured_angle_table(robot):
     # WIN_SCORE ends the game, but a hint/mini-question could still nudge past it defensively.
     robot.set_score("blue", config.WIN_SCORE + 5)

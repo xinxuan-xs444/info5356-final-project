@@ -102,10 +102,13 @@ class SeatMap:
         )
 
     @classmethod
-    def load(cls, path: str | Path) -> "SeatMap":
+    def load(cls, path: str | Path, *, right_to_left: bool = False) -> "SeatMap":
         d = json.loads(Path(path).read_text())
+        seat_ids = list(d["seat_ids"])
+        if right_to_left:
+            seat_ids.sort(reverse=True)
         return cls(
             boundaries=list(d["boundaries"]),
-            seat_ids=list(d["seat_ids"]),
+            seat_ids=seat_ids,
             min_box_height=float(d.get("min_box_height", 0.15)),
         )

@@ -21,10 +21,13 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 
 import wave
+from pathlib import Path
 from typing import Protocol
 
 log = logging.getLogger(__name__)
@@ -94,7 +97,7 @@ class ReachyMiniPlayer:
         self._stop = threading.Event()
         self._started = False
 
-    def play(self, samples, rate: int) -> None:
+    def play(self, samples, rate: int, *, wait: bool = True) -> None:
         from .stt import resample
 
         self._stop.clear()
@@ -104,9 +107,19 @@ class ReachyMiniPlayer:
         if not self._started:
             self.media.start_playing()
             self._started = True
+        # WebRTC creates its sender asynchronously after start_playing().
+        audio = getattr(self.media, "audio", None)
+        if getattr(getattr(self.media, "backend", None), "value", None) == "webrtc":
+            deadline = time.monotonic() + 8
+            while getattr(audio, "_appsrc", None) is None:
+                if self._stop.wait(0.05):
+                    return
+                if not wait or time.monotonic() >= deadline:
+                    raise RuntimeError("Reachy Mini WebRTC speaker did not become ready")
         self.media.push_audio_sample(samples)
         # push_audio_sample returns at once; wait for playback (interruptible) plus a small tail.
-        self._stop.wait(len(samples) / rate + 0.15)
+        if wait:
+            self._stop.wait(len(samples) / rate + 0.15)
 
     def stop(self) -> None:
         self._stop.set()
@@ -245,6 +258,31 @@ class ReachyMiniTTS:
         self.player.stop()
 
 
+class PiperReachyTTS:
+    """Synthesize speech offline and send it through the robot's audio stream."""
+
+    def __init__(self, mini) -> None:
+        from piper import PiperVoice, SynthesisConfig
+
+        model = Path(sys.prefix) / "quizzy-voices" / "en_US-lessac-low.onnx"
+        self._voice = PiperVoice.load(model)
+        from config import TTS_PIPER_LENGTH_SCALE
+
+        self._synthesis_config = SynthesisConfig(length_scale=TTS_PIPER_LENGTH_SCALE)
+        self._player = ReachyMiniPlayer(mini)
+
+    def speak(self, text: str) -> None:
+        import numpy as np
+
+        chunks = list(self._voice.synthesize(text, syn_config=self._synthesis_config))
+        if chunks:
+            samples = np.concatenate([chunk.audio_float_array for chunk in chunks])
+            self._player.play(samples, chunks[0].sample_rate)
+
+    def stop(self) -> None:
+        self._player.stop()
+
+
 class Pyttsx3TTS:
     """Cross-platform fallback. The engine lives on the thread that first speaks."""
 
@@ -275,6 +313,14 @@ def make_local_tts(kind: str = "auto", *, voice: str | None = None, rate: int = 
     """An offline voice: `say` (macOS, robot speaker if `mini`), pyttsx3, or print."""
     kind = (kind or "auto").lower()
     is_mac = platform.system() == "Darwin" and shutil.which("say") is not None
+    if kind == "auto" and mini is not None and device is None and platform.system() == "Windows":
+        try:
+            engine = PiperReachyTTS(mini)
+        except (ImportError, OSError) as error:
+            log.info("Offline robot voice unavailable (%s); trying Windows speaker", error)
+        else:
+            log.info("Offline Piper voice routed to the Reachy Mini speaker")
+            return engine
     try:
         if kind == "reachy" or (kind == "auto" and mini is not None and is_mac and device is None):
             return ReachyMiniTTS(mini, voice=voice, rate=rate)

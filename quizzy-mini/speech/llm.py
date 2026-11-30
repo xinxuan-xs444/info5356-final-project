@@ -101,6 +101,21 @@ class LLMHelper:
             return None
         return _parse_answer_json(reply)
 
+    def answer_reaction(self, correct: bool, previous: str | None) -> str | None:
+        """Generate a short follow-on to the game's already decided verdict."""
+        mood = "celebrate warmly" if correct else "acknowledge the effort gently"
+        prompt = (
+            f"Write one short English reaction after a math-quiz host announces the verdict. "
+            f"Please {mood}. Use at most seven words. Return only the reaction, without a verdict, "
+            "a name, a hint, a number, or a direction about who answers next."
+        )
+        reply = self._chat(prompt, f"Do not repeat this wording: {previous or '(none)'}",
+                           max_tokens=22, timeout=min(self.timeout, 1.5), temperature=0.8)
+        if (not reply or len(reply.split()) > 7 or reply.casefold() == (previous or "").casefold()
+                or not re.fullmatch(r"[A-Za-z][A-Za-z ,.!?'’…-]*", reply)):
+            return None
+        return reply
+
     def explain(self, question: dict, student_answer: float | None) -> str | None:
         """A short explanation of the mistake, or None. Never raises."""
         steps = " ".join(question.get("solution", []))
@@ -120,13 +135,14 @@ class LLMHelper:
 
     # ------------------------------------------------------------ plumbing
 
-    def _chat(self, system: str, user: str, *, max_tokens: int, timeout: float | None = None) -> str | None:
+    def _chat(self, system: str, user: str, *, max_tokens: int, timeout: float | None = None,
+              temperature: float = 0) -> str | None:
         if not self.available:
             return None
         body = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": 0,
+            "temperature": temperature,
             "max_tokens": max_tokens,
         }
         headers = {"Content-Type": "application/json"}

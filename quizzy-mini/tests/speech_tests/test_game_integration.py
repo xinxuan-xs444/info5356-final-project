@@ -17,7 +17,7 @@ from speech.speech import SpeechService, apply_answer
 
 from .helpers import PromptListener, QuietTTS
 
-FAST = {"THINK_DURATION": 0.2, "ANSWER_DURATION": 2.5, "HINT_THINK_DURATION": 0.2, "HINT_BUZZ_DURATION": 1.0}
+FAST = {"THINK_DURATION": 0.2, "ANSWER_DURATION": 2.5, "HINT_THINK_DURATION": 0.2, "FOLLOW_UP_THINK_DURATION": 0.2, "HINT_BUZZ_DURATION": 1.0}
 
 
 class GameWithSpeech(unittest.TestCase):
@@ -112,7 +112,7 @@ class GameWithSpeech(unittest.TestCase):
         self.assertTrue(self.game.buzz(3))
         self.assertTrue(self.run_until(lambda: self.game.state is GameState.THINK and self.game.round.question is not question))
         self.speech.wait_until_quiet(2)
-        self.assertIn("Correct!", self.tts.spoken)
+        self.assertTrue(any(line.startswith("Correct! ") for line in self.tts.spoken))
         self.assertEqual(self.game.teams["red"].score, 1)
         self.assertEqual(self.game.teams["blue"].score, 0)
 

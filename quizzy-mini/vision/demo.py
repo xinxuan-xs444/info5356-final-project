@@ -33,9 +33,10 @@ from .viz import draw
 HELP = "SPACE all | r first two seats | b remaining seats | m+seat manual | c calibrate | s save | q quit"
 
 
-def _make_source(spec: str, loop: bool):
+def _make_source(spec: str, loop: bool, host: str | None = None):
     if spec == "reachy":
-        return ReachyMiniSource()
+        options = {} if host is None else {"host": host, "connection_mode": "network"}
+        return ReachyMiniSource(**options)
     if spec.isdigit():
         return OpenCVSource(int(spec), width=1280, height=720)
     return OpenCVSource(spec, realtime=True, loop=loop)
@@ -44,6 +45,7 @@ def _make_source(spec: str, loop: bool):
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", default="0", help="webcam index, video path, or 'reachy'")
+    ap.add_argument("--host", help="Reachy Mini IP or hostname for --source reachy")
     ap.add_argument("--seats", default="seats.json", help="seat-zone file (loaded if it exists)")
     ap.add_argument("--players", type=int, choices=range(config.MIN_PLAYERS, config.MAX_PLAYERS + 1),
                     help="number of seat zones when creating a new calibration")
@@ -53,22 +55,24 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--loop", action="store_true", help="loop a video file")
     ap.add_argument("--log", default=None, help="append window events to this JSONL file")
     args = ap.parse_args(argv)
+    if args.host and args.source != "reachy":
+        ap.error("--host requires --source reachy")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     from .pose import YoloPoseEstimator
 
     try:
-        seat_map = SeatMap.load(args.seats)
+        seat_map = SeatMap.load(args.seats, right_to_left=True)
         if args.players is not None and args.players != len(seat_map.seat_ids):
             ap.error("--players differs from the existing seat map. Choose a new --seats path.")
         print(f"loaded seat zones from {args.seats}")
     except FileNotFoundError:
         players = args.players if args.players is not None else config.MIN_PLAYERS
-        seat_map = SeatMap.uniform(seat_ids=range(1, players + 1))
+        seat_map = SeatMap.uniform(seat_ids=range(players, 0, -1))
         print(f"using uniform seat zones (press c with {players} people visible to calibrate)")
 
     svc = VisionService(
-        _make_source(args.source, args.loop),
+        _make_source(args.source, args.loop, args.host),
         YoloPoseEstimator(args.weights, device=args.device),
         seat_map,
         event_log=args.log,
@@ -131,10 +135,10 @@ def main(argv: list[str] | None = None) -> None:
                 svc.open_buzz_window(timeout_s=args.timeout, on_result=on_result)
             elif key == ord("r"):
                 last_winner = None
-                svc.open_buzz_window(seat_map.seat_ids[:2], args.timeout, on_result)
+                svc.open_buzz_window(sorted(seat_map.seat_ids)[:2], args.timeout, on_result)
             elif key == ord("b"):
                 last_winner = None
-                svc.open_buzz_window(seat_map.seat_ids[2:], args.timeout, on_result)
+                svc.open_buzz_window(sorted(seat_map.seat_ids)[2:], args.timeout, on_result)
             elif key == ord("m"):
                 manual_mode = True
             elif manual_mode and chr(key) in {str(seat) for seat in seat_map.seat_ids}:

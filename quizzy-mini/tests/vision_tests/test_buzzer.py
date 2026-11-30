@@ -34,6 +34,14 @@ def arb():
     return BuzzArbiter([1, 2, 3, 4], BuzzConfig(min_hold_s=0.25, max_gap_s=0.15))
 
 
+def test_default_gap_accepts_slow_cpu_camera_frames():
+    arb = BuzzArbiter([1])
+    arb.open(0.0)
+    assert arb.update(0.1, {1: DOWN}) is None
+    assert arb.update(0.35, {1: UP}) is None
+    assert arb.update(0.725, {1: UP}).seat == 1
+
+
 def test_nothing_counts_while_closed(arb):
     assert run(arb, 0.0, hold({1: UP}, 1.0)) is None
 
@@ -68,6 +76,15 @@ def test_lowering_then_raising_again_counts(arb):
     arb.open(0.0)
     frames = hold({1: DOWN}, 0.3) + hold({1: UP}, 0.5)
     assert run(arb, 0.0, frames).seat == 1
+
+
+def test_one_down_observation_rearms_a_hand_raised_before_open():
+    arb = BuzzArbiter([1])
+    arb.update(-0.1, {1: UP})
+    arb.open(0.0)
+    assert arb.update(0.1, {1: DOWN}) is None
+    assert arb.update(0.2, {1: UP}) is None
+    assert arb.update(0.5, {1: UP}).seat == 1
 
 
 def test_short_keypoint_dropout_does_not_reset_the_raise(arb):

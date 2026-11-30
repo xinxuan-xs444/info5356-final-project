@@ -7,6 +7,7 @@ GAME_DURATION = 300      # 5 min
 THINK_DURATION = 20      # 20 sec to think after the question is read
 ANSWER_DURATION = 10     # 10 sec to answer after raising hand
 HINT_THINK_DURATION = 5  # 5 sec to think after the hint
+FOLLOW_UP_THINK_DURATION = 10  # after the follow-up question has been read
 HINT_BUZZ_DURATION = 15  # 15 sec waiting for a buzz
 
 WIN_SCORE = 5
@@ -32,7 +33,8 @@ TTS_INSTRUCTIONS = None        # None = the built-in game-show host style (speec
 TTS_TIMEOUT = 6.0              # seconds before a line falls back to the local voice
 TTS_FALLBACK = "auto"          # local voice: "auto" (say on macOS, pyttsx3 elsewhere), "say", "pyttsx3", "print"
 TTS_VOICE = "Samantha"         # macOS `say` voice for the fallback; list with: say -v '?'
-TTS_RATE = 150                 # words per minute for the fallback voice (a bit slow, for kids)
+TTS_RATE = 130                 # words per minute for the fallback voice
+TTS_PIPER_LENGTH_SCALE = 1.25  # stretch each syllable for clearer question delivery
 TTS_LINE_PAUSE = 0.3           # short pause between consecutive lines
 SPEAKER_DEVICE = None          # None = default, or a name substring such as "Reachy"
 MIC_DEVICE = None              # list devices with: python -m speech.demo devices
@@ -50,7 +52,7 @@ STT_TRANSCRIBE_BUDGET = 2.5    # seconds kept free at the end of an answer windo
 
 ANSWER_MIN_CONFIDENCE = 0.5    # parser confidence below this is treated as "unclear"
 MAX_REPEATS = 2                # "Repeat, please" requests honored per problem
-REPEAT_LISTEN_STATES = ("THINK", "BUZZ_OPEN", "STEAL", "HINT_THINK", "TEACH")
+REPEAT_LISTEN_STATES = ("THINK", "BUZZ_OPEN", "STEAL", "HINT_THINK", "FOLLOW_UP_THINK", "TEACH")
 
 # LLM (Chat Completions): unclear answers and short explanations, text only
 LLM_PROVIDER = "openai"        # "openai" or "none"
@@ -84,7 +86,8 @@ MAX_MOVE_SPEED_DEG_S = 180.0
 
 # Red antenna angle for each score 0..WIN_SCORE (index = score). Blue mirrors it.
 ANTENNA_SCORE_ANGLES = (-85.0, -68.0, -51.0, -34.0, -17.0, 0.0)
-ANTENNA_WIGGLE_DEGREES = 20.0
-ANTENNA_WIGGLE_CYCLES = 2
+ANTENNA_MOVE_DURATION = 0.5
+ANTENNA_WIGGLE_DEGREES = 12.0
+ANTENNA_WIGGLE_CYCLES = 1
 
 IDLE_ANIMATION_INTERVAL = 12.0   # seconds with no game "state" event before an idle animation plays

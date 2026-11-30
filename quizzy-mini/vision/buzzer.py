@@ -28,7 +28,7 @@ from .datatypes import BuzzResult, HandRaise
 @dataclass(frozen=True)
 class BuzzConfig:
     min_hold_s: float = 0.25
-    max_gap_s: float = 0.15
+    max_gap_s: float = 0.45  # allow consecutive frames from slower CPU inference
     tie_tolerance_s: float = 0.0  # 0 = only same-frame onsets count as a tie
 
 
@@ -101,7 +101,8 @@ class BuzzArbiter:
                 tr.last_raised = t
                 tr.conf_sum += hand.confidence
                 tr.conf_n += 1
-            elif tr.run_start is None and self._open:
+            elif self._open and not tr.armed:
+                tr.end_run()
                 tr.armed = True  # hand is down: a new raise will count
         # Seats with no observation this frame keep their state; a stale run
         # is expired the next time we see them (or at the next open()).

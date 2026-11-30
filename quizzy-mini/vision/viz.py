@@ -92,3 +92,46 @@ def draw(
             lo, hi = seat_map.zone_bounds(last_winner.seat)
             cv2.rectangle(img, (int(lo * w) + 2, 2), (int(hi * w) - 2, h - 2), (0, 255, 255), 4)
     return img
+
+
+class VisionPreview:
+    """Show game detections using the existing camera stream."""
+
+    TITLE = "Quizzy Vision"
+
+    def __init__(self, vision) -> None:
+        self.vision = vision
+        self.latest = None
+        self._open = False
+
+    def __enter__(self):
+        cv2.namedWindow(self.TITLE, cv2.WINDOW_NORMAL)
+        self._open = True
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._open:
+            self._open = False
+            try:
+                cv2.destroyWindow(self.TITLE)
+            except cv2.error:
+                pass
+
+    def pump(self) -> None:
+        if not self._open:
+            return
+        try:
+            key = cv2.waitKey(1) & 0xFF
+            if key in (ord("q"), 27) or (self.latest is not None
+                    and cv2.getWindowProperty(self.TITLE, cv2.WND_PROP_VISIBLE) < 1):
+                self.close()
+                return
+            frame = self.vision.latest
+            if frame is not None and frame is not self.latest:
+                self.latest = frame
+                cv2.imshow(self.TITLE, draw(frame, self.vision.seat_map, last_winner=frame.buzz))
+        except cv2.error:
+            self.close()

@@ -34,7 +34,7 @@ from .datatypes import (
 class HandRaiseRule:
     min_keypoint_score: float = 0.3
     # Wrist must be this many shoulder-widths above the shoulder.
-    margin: float = 0.25
+    margin: float = 0.15
     # Used when only one shoulder is visible (fraction of box width).
     fallback_shoulder_width_ratio: float = 0.35
     # Elbow fallback: elbow this many shoulder-widths above the shoulder (None disables).

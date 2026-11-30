@@ -20,6 +20,23 @@ How to wire it into the game: see [INTEGRATION.md](INTEGRATION.md).
 scripted teaching lines. That is the same path it takes when the network drops. Add a key to `.env`
 later to switch to the OpenAI voice and transcription; no code changes are needed.
 
+## Windows setup for a wireless Reachy Mini
+
+Run these commands from the repository root in the Python 3.12 environment used to launch the game.
+The first run needs internet access to install dependencies and download the offline voice and
+Whisper model. Use the robot's current IP on the same Wi-Fi.
+
+```cmd
+python -m pip install reachy-mini piper-tts -r requirements-speech.txt
+for /f "delims=" %P in ('python -c "import sys; print(sys.prefix)"') do python -m piper.download_voices en_US-lessac-low --data-dir "%P\quizzy-voices"
+python quizzy-mini\main.py --host 192.168.8.105
+```
+
+Look for `Using WebRTC streaming backend` and `Offline Piper voice routed to the Reachy Mini speaker`
+in the startup log. Register the players and enter `start` to hear the first question. The local
+voice does not require an OpenAI key. A team key in the repository's `.env` enables the optional
+OpenAI voice, transcription, and personalized wrong-answer explanations.
+
 ## Setup (Mac recommended, Python 3.10+)
 
 ```bash

@@ -20,7 +20,14 @@ Keep the terminal in focus and press `Enter` after each command. The console pri
 
 Register four or five players. Use each seat number once, from 1 to 5. Split four players into two teams of two. For five players, put three on either team and two on the other. In a live session, the seat numbers must match the calibrated camera zones and the robot's head positions.
 
-Enter these lines one at a time for a four-player game (team colors and players' names are examples):
+With the microphone working, enter `intro` for seats 1–2 red and 3–4 blue. Quizzy asks each
+player for their first name in seat order. The player should speak after their prompt. For a different
+team order, enter the colors in seat order, for example `intro red blue red blue` or
+`intro red red blue blue red` for five players. If a name is missed, run the same command again to
+retry only the unregistered seats, or enter the missing name with `player SEAT red|blue NAME`.
+Enter `start` once all players are registered.
+
+To register names manually, enter these lines one at a time:
 
 ```text
 mode name
@@ -45,7 +52,7 @@ Use `mode name` to address players by first name or `mode team` to address them 
 ## Run a round
 
 1. During `[THINK]`, let players discuss the question. Wait for the buzz prompt.
-2. If the camera misses a hand raise, type `buzz <SEAT#>` (using the player's seat) while buzzing is open. The console accepts manual buzzes during the initial window, a steal, or the teaching buzz window. Only the opposing team can buzz on a steal.
+2. If the camera misses a hand raise, type `buzz <SEAT#>` (using the player's seat) while buzzing is open. The console accepts manual buzzes during the initial window, a steal, or the teaching buzz window. If Quizzy is still announcing that window, the command queues for that window. Only the opposing team can buzz on a steal.
 3. Wait for the console to call on the player and show `[JUDGE]`. If speech input misses the answer, enter the number they said, such as `answer 12`. Use `correct` or `incorrect` when you need to enter your own judgment.
 4. If the first answer is wrong, follow the steal prompt and wait for the other team to buzz. Use `status` to check the eligible seats and time remaining.
 

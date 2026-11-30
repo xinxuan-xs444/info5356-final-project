@@ -65,6 +65,17 @@ class TeachingCoach:
             line += f" {self._pick('praise', _PRAISE)}, {address}!"
         return line
 
+    def answer_feedback(self, correct: bool) -> str:
+        verdict = "Correct!" if correct else "That's incorrect..."
+        key = "correct_reaction" if correct else "incorrect_reaction"
+        reaction = self.llm.answer_reaction(correct, self._last.get(key)) if self.llm.available else None
+        if reaction is None:
+            options = (["Well done!", "Nice work!", "Great thinking!", "You got it!"] if correct
+                       else ["Good try.", "I appreciate the effort.", "That was a tricky one.", "Keep at it."])
+            reaction = self._pick(key, options)
+        self._last[key] = reaction
+        return f"{verdict} {reaction}"
+
     def feedback_incorrect(self) -> str:
         """Short and neutral: never reveals the answer, because the other team may steal."""
         return self._pick("incorrect", _INCORRECT)
@@ -123,7 +134,7 @@ class TeachingCoach:
     def explain_wrong_answer(self, question: dict, value: float | None) -> str:
         """LLM explanation if available, else the scripted nudge, else the hint."""
         explanation = self.llm.explain(question, value) if self.llm.available else None
-        if explanation and not _leaks_other_numbers(explanation, question):
+        if explanation and not _leaks_other_numbers(explanation, question, value):
             return explanation
         return self.nudge(question, value) or question["hint"]
 
@@ -140,12 +151,12 @@ def _close(a: float, b: float) -> bool:
     return abs(float(a) - float(b)) < 1e-6
 
 
-def _leaks_other_numbers(text: str, question: dict) -> bool:
-    """Reject LLM text containing numbers that appear nowhere in the problem or solution.
+def _leaks_other_numbers(text: str, question: dict, value: float | None) -> bool:
+    """Reject LLM text containing numbers absent from the problem, solution, and submitted answer.
 
     A cheap guard against a model inventing wrong arithmetic in front of kids.
     """
-    known = set()
+    known = {round(value, 6)} if value is not None else set()
     for source in [question["question"], *question.get("solution", []), str(question["answer"])]:
         known.update(round(n, 6) for n in parse_numbers(source))
     for number in parse_numbers(re.sub(r"\bstep \w+\b", "", text.lower())):

@@ -30,6 +30,7 @@ alongside the existing game.update() call:
 from __future__ import annotations
 
 import logging
+import math
 import tkinter as tk
 
 import config
@@ -55,10 +56,11 @@ class Scoreboard:
 
         self.root.title(title)
         self.root.configure(bg="black")
-        self.root.geometry("900x500")
+        self.root.geometry("900x520")
+        self.root.minsize(480, 400)
 
         label_font = ("Helvetica", 36, "bold")
-        score_font = ("Helvetica", 140, "bold")
+        score_font = ("Helvetica", 96, "bold")
 
         frame = tk.Frame(self.root, bg="black")
         frame.pack(expand=True, fill="both", padx=40, pady=40)
@@ -71,8 +73,22 @@ class Scoreboard:
         self._blue = tk.StringVar(value="0")
         tk.Label(frame, textvariable=self._red, fg="#ff4d4d", bg="black", font=score_font).grid(row=1, column=0)
         tk.Label(frame, textvariable=self._blue, fg="#4d79ff", bg="black", font=score_font).grid(row=1, column=1)
-        tk.Label(frame, text=f"first to {self.win_score}", fg="white", bg="black",
-                 font=("Helvetica", 16)).grid(row=2, column=0, columnspan=2, pady=(10, 0))
+        self._game_time = tk.StringVar(value="")
+        clock_label = tk.Label(frame, textvariable=self._game_time, fg="white", bg="black",
+                               font=("Helvetica", 16), justify="center", wraplength=820)
+        clock_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        self.show_game_time(config.GAME_DURATION)
+
+        self._question = tk.StringVar(value="")
+        question_label = tk.Label(frame, textvariable=self._question, fg="white", bg="black",
+                                  font=("Helvetica", 24), justify="center", wraplength=820)
+        question_label.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(24, 0))
+        def wrap_labels(event):
+            width = max(1, event.width)
+            clock_label.configure(wraplength=width)
+            question_label.configure(wraplength=width)
+
+        frame.bind("<Configure>", wrap_labels)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_window_closed)
 
@@ -85,9 +101,26 @@ class Scoreboard:
         self._red.set(str(scores.get("red", 0)))
         self._blue.set(str(scores.get("blue", 0)))
 
+    def show_question(self, text: str) -> None:
+        if not self._closed and self.root is not None:
+            self._question.set(text)
+
+    def show_game_time(self, seconds_remaining: float, *, status: str | None = None) -> None:
+        """Display the game clock, or replace it with the current endgame status."""
+        if self._closed or self.root is None:
+            return
+        if status is None:
+            minutes, seconds = divmod(max(0, math.ceil(seconds_remaining)), 60)
+            status = (f"First to {self.win_score} wins. If time runs out, the team with the higher score wins.\n"
+                      f"Time remaining: {minutes}:{seconds:02d}")
+        if self._game_time.get() != status:
+            self._game_time.set(status)
+
     def reset(self) -> None:
-        """Game event `reset`: back to 0-0."""
+        """Clear the question and restore the initial scores and clock."""
         self.update({"red": 0, "blue": 0})
+        self.show_question("")
+        self.show_game_time(config.GAME_DURATION)
 
     def pump(self) -> None:
         """Call once per loop tick, from the same thread that constructed this Scoreboard,

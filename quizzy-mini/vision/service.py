@@ -52,6 +52,9 @@ class _Window:
     on_result: BuzzCallback | None = None
     done: threading.Event = field(default_factory=threading.Event)
     result: BuzzResult | None = None
+    frames: int = 0
+    visible_seats: set[int] = field(default_factory=set)
+    raised_seats: set[int] = field(default_factory=set)
 
 
 class VisionService:
@@ -221,6 +224,11 @@ class VisionService:
         with self._lock:
             assigned = self.seat_map.assign(people, frame.width, frame.height)
             seats = {s: SeatObservation(s, p, self.rule.evaluate(p)) for s, p in assigned.items()}
+            window = self._window
+            if window and not window.done.is_set() and frame.timestamp >= window.opened_at:
+                window.frames += 1
+                window.visible_seats.update(seats)
+                window.raised_seats.update(seat for seat, obs in seats.items() if obs.hand.raised)
             buzz = self._arbiter.update(frame.timestamp, {s: o.hand for s, o in seats.items()})
             if buzz is not None and self._window and not self._window.done.is_set():
                 self._finish(buzz, reason="buzz")
@@ -288,7 +296,9 @@ class VisionService:
         self._arbiter.close()
         w.result = result
         w.done.set()
-        self._log_event("window_close", reason=reason, result=asdict(result) if result else None)
+        self._log_event("window_close", reason=reason, result=asdict(result) if result else None,
+                        frames=w.frames, visible_seats=sorted(w.visible_seats),
+                        raised_seats=sorted(w.raised_seats))
         if w.on_result:
             try:
                 w.on_result(result)

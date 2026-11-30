@@ -66,6 +66,8 @@ class RobotMotion:
         self._lock = threading.RLock()
         self._event_log = event_log
         self._scores = {"red": 0, "blue": 0}
+        self._antenna_targets: dict[str, float] = {}
+        self._motion_fault = False
         self._current_seat: int | None = None
         self._last_activity = clock()
         self._stop = threading.Event()
@@ -126,7 +128,9 @@ class RobotMotion:
         self._mark_activity()
         with self._lock:
             self._scores[team] = score
-        self._run_safely(lambda: self._set_antenna_angle(team, self._score_angle(score, team)))
+        target = self._score_angle(score, team)
+        if self._antenna_targets.get(team) != target:
+            self._run_safely(lambda: self._set_antenna_angle(team, target))
 
     def reset(self) -> None:
         """Game event `reset`: new game -- zero both needles, head to neutral."""
@@ -206,14 +210,18 @@ class RobotMotion:
 
     def _wiggle_both(self, degrees: float, cycles: int) -> None:
         for team in ("red", "blue"):
-            self._wiggle_antenna(team, degrees, cycles)
+            if not self._wiggle_antenna(team, degrees, cycles):
+                return
 
-    def _wiggle_antenna(self, team: str, degrees: float, cycles: int) -> None:
+    def _wiggle_antenna(self, team: str, degrees: float, cycles: int) -> bool:
         base = self._score_angle(self._scores.get(team, 0), team)
-        for _ in range(cycles):
-            self._set_antenna_angle(team, base + degrees)
-            self._set_antenna_angle(team, base - degrees)
-        self._set_antenna_angle(team, base)
+        offset = -degrees if base > 0 else degrees
+        limit = max(abs(angle) for angle in config.ANTENNA_SCORE_ANGLES)
+        targets = [_clamp(base + offset, (-limit, limit)), _clamp(base - offset, (-limit, limit))]
+        for angle in targets * cycles + [base]:
+            if self._antenna_targets.get(team) != angle and not self._set_antenna_angle(team, angle):
+                return False
+        return True
 
     # ------------------------------------------------------------------ safe hardware primitives
     def _score_angle(self, score: int, team: str = "red") -> float:
@@ -223,6 +231,8 @@ class RobotMotion:
         return -angle if team == "blue" else angle
 
     def _move_head(self, yaw: float, pitch: float) -> bool:
+        if self._motion_fault:
+            return False
         yaw = _clamp(yaw, config.HEAD_SAFE_YAW_RANGE)
         pitch = _clamp(pitch, config.HEAD_SAFE_PITCH_RANGE)
         try:
@@ -232,23 +242,37 @@ class RobotMotion:
 
                 self._mini.goto_target(head=create_head_pose(yaw=yaw, pitch=pitch, degrees=True),
                                        duration=config.HEAD_MOVE_DURATION, body_yaw=None)
-        except Exception:
-            log.exception("head move failed; continuing")
+        except Exception as error:
+            if not self._stop_on_motor_fault(error):
+                log.exception("head move failed; continuing")
             return False
         return True
 
-    def _set_antenna_angle(self, team: str, angle: float) -> None:
+    def _set_antenna_angle(self, team: str, angle: float) -> bool:
+        if self._motion_fault:
+            return False
         angle = _clamp(angle, config.ANTENNA_SAFE_RANGE)
         self._log_event("antenna", team=team, angle=angle)
-        if self.dry_run:
-            return
         try:
-            _, current_angles = self._mini.get_current_joint_positions()
-            angles = list(current_angles)
-            angles[0 if team == "red" else 1] = math.radians(angle)
-            self._mini.goto_target(antennas=angles, duration=0.3, body_yaw=None)
-        except Exception:
-            log.exception("antenna move failed (team=%s); continuing", team)
+            if not self.dry_run:
+                _, current_angles = self._mini.get_current_joint_positions()
+                angles = list(current_angles)
+                angles[0 if team == "red" else 1] = math.radians(angle)
+                self._mini.goto_target(antennas=angles, duration=config.ANTENNA_MOVE_DURATION, body_yaw=None)
+        except Exception as error:
+            self._antenna_targets.pop(team, None)
+            if not self._stop_on_motor_fault(error):
+                log.exception("Antenna move failed (team=%s); stopping this movement", team)
+            return False
+        self._antenna_targets[team] = angle
+        return True
+
+    def _stop_on_motor_fault(self, error: Exception) -> bool:
+        if not isinstance(error, ConnectionError) and "motor communication error" not in str(error).lower():
+            return False
+        self._motion_fault = True
+        log.error("Robot motion stopped for this session (%s). Check the robot and restart the game.", error)
+        return True
 
     def _run_safely(self, fn: Callable[[], None]) -> None:
         """Hardware/animation calls must never raise into the game loop."""

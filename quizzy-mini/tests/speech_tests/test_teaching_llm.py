@@ -72,6 +72,19 @@ class Coach(unittest.TestCase):
         bad = LLMHelper("http://x", "m", transport=fake_transport("Seven slices cost 21 dollars."))
         self.assertIn("step along the way", TeachingCoach(bad).explain_wrong_answer(PIZZA, 2))
 
+    def test_answer_feedback_uses_ai_and_avoids_repeating_its_last_line(self):
+        llm = LLMHelper("http://x", "m", transport=fake_transport("Marvelous thinking!"))
+        coach = TeachingCoach(llm)
+        self.assertEqual(coach.answer_feedback(True), "Correct! Marvelous thinking!")
+        self.assertNotEqual(coach.answer_feedback(True), "Correct! Marvelous thinking!")
+
+    def test_answer_feedback_falls_back_to_varied_encouragement(self):
+        first = self.coach.answer_feedback(False)
+        second = self.coach.answer_feedback(False)
+        self.assertTrue(first.startswith("That's incorrect... "))
+        self.assertTrue(second.startswith("That's incorrect... "))
+        self.assertNotEqual(first, second)
+
     def test_script_order(self):
         script = self.coach.script(PIZZA)
         self.assertLess(script.index(PIZZA["hint"]), script.index(PIZZA["mini_question"]))

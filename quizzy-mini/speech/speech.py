@@ -36,6 +36,7 @@ import config
 
 from .answer_parser import Intent, extract_name, parse_answer
 from .llm import LLMHelper
+from .teaching import TeachingCoach
 from .stt import NAME_PROMPT, NUMBER_PROMPT, REPEAT_PROMPT, Heard
 from .tts import PrintTTS, TTSEngine, speakable
 
@@ -92,6 +93,7 @@ class SpeechService:
         self.tts = tts or PrintTTS()
         self.listener = listener
         self.llm = llm or LLMHelper.disabled()
+        self._coach = TeachingCoach(self.llm)
         self.on_answer = on_answer or (lambda heard: None)
         self.clock = clock
         self.max_repeats = config.MAX_REPEATS if max_repeats is None else max_repeats
@@ -105,6 +107,7 @@ class SpeechService:
 
         self._lines: queue.Queue = queue.Queue()
         self._pending = 0                       # lines queued or being spoken
+        self._speech_generation = 0
         self._quiet = threading.Condition()
         self._job: _Job | None = None
         self._job_changed = threading.Condition()
@@ -158,16 +161,20 @@ class SpeechService:
         text = (text or "").strip()
         if not text:
             return
+        self._enqueue_line(text)
+
+    def _enqueue_line(self, line: str | Callable[[], str]) -> None:
         with self._quiet:
             self._pending += 1
+            generation = self._speech_generation
         self._chunk_cancel.set()                 # stop any background "repeat" recording
         prepare = getattr(self.tts, "prepare", None)
-        if prepare is not None:                  # cloud voice: start fetching audio now
+        if prepare is not None and isinstance(line, str):
             try:
-                prepare(speakable(text))
+                prepare(speakable(line))
             except Exception as error:
                 log.debug("prepare failed: %s", error)
-        self._lines.put(text)
+        self._lines.put((generation, line))
         if not self._running:                    # not started: speak inline (handy in scripts)
             self._drain_inline()
 
@@ -183,6 +190,8 @@ class SpeechService:
 
     def interrupt(self) -> None:
         """Drop queued lines and cut off the current one."""
+        with self._quiet:
+            self._speech_generation += 1
         dropped = 0
         while True:
             try:
@@ -202,12 +211,20 @@ class SpeechService:
         except Exception as error:
             log.debug("tts.stop failed: %s", error)
 
-    def _speak_one(self, text: str) -> None:
+    def _speak_one(self, item: tuple[int, str | Callable[[], str]]) -> None:
+        generation, line = item
+        text = line if isinstance(line, str) else ""
         try:
-            self.tts.speak(speakable(text))
+            if generation != self._speech_generation:
+                return
+            if callable(line):
+                text = line()
+            if text and generation == self._speech_generation:
+                self.tts.speak(speakable(text))
         except Exception as error:               # audio failure must never stop the game
             log.warning("TTS failed (%s): %s", error, text)
-            print(f"[Quizzy] {text}", flush=True)
+            if text and generation == self._speech_generation:
+                print(f"[Quizzy] {text}", flush=True)
         finally:
             with self._quiet:
                 self._pending = max(0, self._pending - 1)
@@ -240,6 +257,12 @@ class SpeechService:
             self.say(text)
             if text and text == self._mini_question():
                 self._set_prompt(text)
+        elif event == "answer_feedback":
+            correct = data["correct"]
+            self._enqueue_line(lambda: self._coach.answer_feedback(correct))
+        elif event == "explain_wrong_answer" and self.llm.available:
+            question, value = data["question"], data["value"]
+            self._enqueue_line(lambda: self._coach.explain_wrong_answer(question, value))
         elif event == "question":
             self._set_prompt(data.get("question"))
         elif event == "repeatable":              # e.g. the mini-question in teaching mode
@@ -416,21 +439,33 @@ class SpeechService:
 
     # ------------------------------------------------------------ introductions
 
-    def ask_name(self, seat: int, *, attempts: int = 2, seconds: float = 6.0) -> str | None:
+    def ask_name(self, seat: int, *, attempts: int = 2, seconds: float = 6.0,
+                 cancel: threading.Event | None = None, greet: bool = True,
+                 on_listening: Callable[[], None] | None = None) -> str | None:
         """Ask the player in `seat` for their name and return it (None if not understood).
 
         Blocking; call it before game.start(), e.g. from an operator 'intro' command.
         """
-        if self.listener is None:
+        cancel = cancel if cancel is not None else threading.Event()
+        if self.listener is None or cancel.is_set():
             return None
-        self.say(f"Seat {seat}, what's your first name?")
+        self.say(f"Player {seat}, what is your first name?")
         for attempt in range(attempts):
-            self.wait_until_quiet(timeout=15)
-            heard = self._listen(seconds, NAME_PROMPT, threading.Event())
+            while not cancel.is_set() and not self.wait_until_quiet(timeout=0.1):
+                pass
+            if cancel.is_set():
+                return None
+            if on_listening is not None:
+                on_listening()
+            heard = self._listen(seconds, NAME_PROMPT, cancel)
+            if cancel.is_set():
+                return None
             name = extract_name(heard.text)
             if name:
-                self.say(f"Nice to meet you, {name.split()[0]}!")
-                return name
+                first_name = name.split()[0]
+                if greet:
+                    self.say(f"Nice to meet you, {first_name}!")
+                return first_name
             if attempt + 1 < attempts:
                 self.say("Sorry, could you say just your first name?")
         self.say("No problem, my helper will type it in.")

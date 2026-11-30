@@ -235,10 +235,10 @@ class BackgroundRepeat(ServiceTestCase):
 
 class Introductions(ServiceTestCase):
     def test_ask_name(self):
-        service = self.make(names=["Hi, my name is Maya"])
+        service = self.make(names=["Hi, my name is Maya Chen"])
         self.assertEqual(service.ask_name(1), "Maya")
         service.wait_until_quiet(2)
-        self.assertEqual(self.tts.spoken, ["Seat 1, what's your first name?", "Nice to meet you, Maya!"])
+        self.assertEqual(self.tts.spoken, ["Player 1, what is your first name?", "Nice to meet you, Maya!"])
 
     def test_ask_name_retries_then_gives_up(self):
         service = self.make(names=["um", "Thank you."])

@@ -29,8 +29,8 @@ Swapping the laptop webcam for the robot camera only means passing a different
 
 ## Rules (all configurable)
 
-- **Raised hand:** wrist ≥ 0.25 × shoulder-width above its shoulder (`HandRaiseRule`).
-- **Valid buzz:** hand held up ≥ 0.25 s; keypoint drop-outs < 0.15 s are tolerated (`BuzzConfig`).
+- **Raised hand:** wrist ≥ 0.15 × shoulder-width above its shoulder (`HandRaiseRule`).
+- **Valid buzz:** hand held up ≥ 0.25 s; gaps of up to 0.45 s between raised-hand observations are tolerated (`BuzzConfig`).
 - **Fresh raise:** a hand already up when the window opens must come down first.
 - **Earliest onset wins;** same-frame tie → higher mean confidence (`tie_tolerance_s` widens "same frame").
 - **Eligibility:** `open_buzz_window(eligible_seats=[3, 4])` for steals; other seats are ignored.
