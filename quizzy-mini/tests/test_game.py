@@ -72,12 +72,11 @@ class GameTests(unittest.TestCase):
     def test_question_bank(self):
         bank = self.game.question_bank
         self.assertEqual(len(bank.get_questions()), config.QUESTION_COUNT)
-        questions = list(iter(bank.next_question, None))
-        levels = [question["difficulty"] for question in questions]
-        self.assertEqual(levels[:6], ["easy", "medium", "medium", "hard", "medium", "hard"])
-        self.assertEqual(levels.count("easy"), 1)
-        self.assertEqual(len(questions), len({question["id"] for question in questions}))
-        self.assertGreaterEqual(len(questions), config.WIN_SCORE)
+        regular = list(iter(bank.next_question, None))
+        sudden_death = list(iter(lambda: bank.next_question(sudden_death=True), None))
+        self.assertEqual([q["difficulty"] for q in regular], ["easy"] * 2 + ["medium"] * 6)
+        self.assertEqual([q["difficulty"] for q in sudden_death], ["hard"] * 6)
+        self.assertEqual(len(regular + sudden_death), len({q["id"] for q in regular + sudden_death}))
 
     def test_steal_restricts_teams_until_the_next_question(self):
         self.start()
@@ -286,11 +285,20 @@ class GameTests(unittest.TestCase):
         question_id = self.game.round.question["id"]
         self.advance(config.GAME_DURATION)
         self.assertTrue(self.game.sudden_death)
+        self.assertEqual(self.game.round.question["difficulty"], "hard")
         self.assertNotEqual(self.game.round.question["id"], question_id)
         self.advance(config.THINK_DURATION)
         self.game.buzz(2)
         self.game.answer(self.game.round.question["answer"])
         self.assertEqual(self.game.winner, "blue")
+
+    def test_tie_after_regular_questions_goes_to_a_hard_question(self):
+        self.start()
+        for _ in range(8):
+            self.assertTrue(self.game.skip())
+        self.assertTrue(self.game.sudden_death)
+        self.assertEqual(self.game.round.question["difficulty"], "hard")
+        self.assertIsNone(self.game.game_deadline)
 
     def test_wrong_answer_in_sudden_death_awards_victory_without_a_steal(self):
         for seat, winner in ((1, "blue"), (2, "red")):

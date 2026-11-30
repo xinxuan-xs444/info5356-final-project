@@ -15,7 +15,7 @@ MAX_PLAYERS = 5
 MIN_PLAYERS = 4
 
 QUESTION_COUNT = 20
-OPENING_QUESTION_COUNTS = {"easy": 1, "medium": 2, "hard": 1}
+EASY_OPENING_QUESTIONS = 2
 
 # Experimental conditions
 ADDRESSING_NAME = "name"

@@ -122,7 +122,10 @@ class GameController:
     def next_question(self) -> None:
         if self.finish_if_time_expired(self.clock()):
             return
-        question = self.question_bank.next_question()
+        question = self.question_bank.next_question(sudden_death=self.sudden_death)
+        if question is None and not self.sudden_death and self.leading_team() is None:
+            self.start_sudden_death()
+            question = self.question_bank.next_question(sudden_death=True)
         if question is None:
             self.finish(self.leading_team())
             return
@@ -315,10 +318,13 @@ class GameController:
         if leader is not None:
             self.finish(leader)
             return True
+        self.start_sudden_death()
+        return False
+
+    def start_sudden_death(self) -> None:
         self.game_deadline = None
         self.sudden_death = True
         self.say("Tie game! Sudden death. Answer correctly to win. A wrong answer or timeout gives the other team the win.")
-        return False
 
     def update(self) -> None:
         if self.paused_at is not None or self.state in (GameState.INTRODUCE, GameState.END):

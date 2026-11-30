@@ -3,10 +3,9 @@
 import json
 import math
 import random
-from itertools import zip_longest
 from pathlib import Path
 
-from config import OPENING_QUESTION_COUNTS, QUESTION_COUNT
+from config import EASY_OPENING_QUESTIONS, QUESTION_COUNT
 
 DIFFICULTIES = ("easy", "medium", "hard")
 
@@ -21,7 +20,6 @@ class QuestionBank:
         if default_bank and len(self.questions) != QUESTION_COUNT:
             raise ValueError(f"Expected {QUESTION_COUNT} questions in {path}")
         self.rng = rng if rng is not None else random.Random()
-        self._use_opening_mix = default_bank
         self.reset()
 
     def _validate(self) -> None:
@@ -61,20 +59,8 @@ class QuestionBank:
             self.rng.shuffle(group)
             groups[difficulty] = group
 
-        if not self._use_opening_mix:
-            self._remaining = (question for group in groups.values() for question in group)
-            return
+        self._regular = iter(groups["easy"][:EASY_OPENING_QUESTIONS] + groups["medium"])
+        self._sudden_death = iter(groups["hard"])
 
-        opening = [
-            question
-            for difficulty, group in groups.items()
-            for question in group[:OPENING_QUESTION_COUNTS[difficulty]]
-        ]
-        medium = groups["medium"][OPENING_QUESTION_COUNTS["medium"]:]
-        hard = groups["hard"][OPENING_QUESTION_COUNTS["hard"]:]
-        reserves = [question for pair in zip_longest(medium, hard)
-                    for question in pair if question is not None]
-        self._remaining = iter(opening + reserves)
-
-    def next_question(self) -> dict | None:
-        return next(self._remaining, None)
+    def next_question(self, *, sudden_death: bool = False) -> dict | None:
+        return next(self._sudden_death if sudden_death else self._regular, None)
