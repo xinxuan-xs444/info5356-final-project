@@ -71,11 +71,15 @@ class GameTests(unittest.TestCase):
 
     def test_question_bank(self):
         bank = self.game.question_bank
-        self.assertEqual(len(bank.get_questions()), config.QUESTION_COUNT)
+        questions = bank.get_questions()
+        self.assertEqual(len(questions), config.QUESTION_COUNT)
+        medium_total = sum(1 for q in questions if q["difficulty"] == "medium")
+        hard_total = sum(1 for q in questions if q["difficulty"] == "hard")
         regular = list(iter(bank.next_question, None))
         sudden_death = list(iter(lambda: bank.next_question(sudden_death=True), None))
-        self.assertEqual([q["difficulty"] for q in regular], ["easy"] * 2 + ["medium"] * 6)
-        self.assertEqual([q["difficulty"] for q in sudden_death], ["hard"] * 6)
+        self.assertEqual([q["difficulty"] for q in regular],
+                          ["easy"] * config.EASY_OPENING_QUESTIONS + ["medium"] * medium_total)
+        self.assertEqual([q["difficulty"] for q in sudden_death], ["hard"] * hard_total)
         self.assertEqual(len(regular + sudden_death), len({q["id"] for q in regular + sudden_death}))
 
     def test_steal_restricts_teams_until_the_next_question(self):

@@ -14,7 +14,7 @@ WIN_SCORE = 5
 MAX_PLAYERS = 5
 MIN_PLAYERS = 4
 
-QUESTION_COUNT = 20
+QUESTION_COUNT = 14     # mountain-climb bank: 5 easy, 5 medium, 4 hard
 EASY_OPENING_QUESTIONS = 2
 
 # Experimental conditions
