@@ -225,3 +225,7 @@ __marimo__/
 # Vision module
 *.pt
 events*.jsonl
+
+# Experiment session logs (robot/vision/game event JSONL + console transcripts)
+quizzy-mini/logs/*
+!quizzy-mini/logs/.gitkeep

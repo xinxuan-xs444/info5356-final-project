@@ -100,3 +100,11 @@ Quizzy's script is fully automatic during play — the operator doesn't need to 
 - [ ] Log: group ID, date/time, condition, any technical issues, number of questions completed, final score
 - [ ] File survey forms and any event/audio logs under the group ID only — never student names — for anything you actually analyze
 - [ ] Leave seat/vision calibration as-is for the next group unless the room setup changed
+
+**Automatic session logs:** launch with `python main.py --session GROUPID` (use the same
+group ID from the header above) and two files are saved automatically under
+`quizzy-mini/logs/`: `GROUPID_events.jsonl` (every robot move, vision buzz decision, and
+game event — question asked, state changes, scores, final winner) and
+`GROUPID_console.log` (the full operator-console transcript). Neither file is committed to
+git (the `logs/` folder is gitignored) — copy them out to wherever you're keeping session
+data before clearing space.

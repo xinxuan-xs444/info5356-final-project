@@ -1,7 +1,10 @@
 """Launch the integrated quiz or the keyboard-only simulation."""
 
 import argparse
+import json
 import logging
+import sys
+import time
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
@@ -10,6 +13,37 @@ from game.game_controller import GameController
 from operator_ui.operator_console import OperatorConsole
 
 log = logging.getLogger(__name__)
+
+
+class _Tee:
+    """Mirrors writes to several streams (e.g. the real terminal + a log file)."""
+
+    def __init__(self, *streams) -> None:
+        self.streams = streams
+
+    def write(self, data) -> None:
+        for stream in self.streams:
+            stream.write(data)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            stream.flush()
+
+
+def log_event(path, module: str, event: str, **data) -> None:
+    """Append one line to the shared per-session JSONL log. No-op without a path.
+
+    Same line shape as robot_motion.py/vision/service.py's _log_event, so a session's
+    game, robot, and vision events can be read back as one combined, time-ordered log.
+    """
+    if not path:
+        return
+    try:
+        with open(path, "a") as fh:
+            fh.write(json.dumps({"event": event, "module": module, "t": time.monotonic(),
+                                 "wall": time.time(), **data}) + "\n")
+    except OSError:
+        log.warning("Could not write to event log %s", path)
 
 
 def terminal_output(event, **data) -> None:
@@ -24,9 +58,10 @@ def terminal_output(event, **data) -> None:
 
 
 def create_game(*, speech=None, vision=None, robot=None, board=None,
-                buzzes=None, answers=None) -> GameController:
+                buzzes=None, answers=None, event_log=None) -> GameController:
     """Route controller events to the available adapters on the game thread."""
     def output(event, **data):
+        log_event(event_log, "game", event, **data)
         if event == "question" and robot is not None:
             robot.look_neutral()
         if vision is not None and event in ("state", "reset"):
@@ -90,7 +125,7 @@ def start_vision(stack, mini, args, on_buzz):
     estimator = YoloPoseEstimator()
     source = ReachyMiniSource(mini) if mini is not None else WebcamSource(args.camera)
     try:
-        service = VisionService(source, estimator, seats, on_buzz=on_buzz)
+        service = VisionService(source, estimator, seats, on_buzz=on_buzz, event_log=args.events_path)
     except BaseException:
         source.close()
         raise
@@ -126,12 +161,12 @@ def run_integrated(args) -> None:
         mini = start_adapter("Reachy Mini", connect_robot)
         # Idle head motion would move the camera out of its calibrated position during buzzing.
         robot = stack.enter_context(RobotMotion(mini=mini, dry_run=mini is None,
-                                               idle_interval=float("inf")))
+                                               idle_interval=float("inf"), event_log=str(args.events_path)))
         board = start_adapter("Scoreboard", start_board)
         speech = start_adapter("Speech", start_speech)
         vision = start_adapter("Vision", lambda: start_vision(stack, mini, args, buzzes.put))
         game = create_game(speech=speech, vision=vision, robot=robot, board=board,
-                           buzzes=buzzes, answers=answers)
+                           buzzes=buzzes, answers=answers, event_log=args.events_path)
 
         def poll_adapters():
             buzz = next_result(buzzes)
@@ -152,11 +187,25 @@ def main() -> None:
     parser.add_argument("--seats", type=Path, default=Path(__file__).with_name("seats.json"),
                         help="path to the calibrated vision seat map")
     parser.add_argument("--camera", type=int, default=0, help="webcam index without Reachy Mini")
+    parser.add_argument("--session", default=None,
+                        help="label for this session's log files, e.g. a group ID (default: a timestamp)")
     args = parser.parse_args()
+
+    session = args.session or time.strftime("%Y%m%d_%H%M%S")
+    logs_dir = Path(__file__).with_name("logs")
+    logs_dir.mkdir(exist_ok=True)
+    args.events_path = logs_dir / f"{session}_events.jsonl"
+    console_path = logs_dir / f"{session}_console.log"
+    # Mirror everything printed (not just logging.* calls) into the session's console log,
+    # so the saved transcript matches exactly what the operator saw on screen.
+    console_file = open(console_path, "a", buffering=1)
+    sys.stdout = _Tee(sys.stdout, console_file)
+    sys.stderr = _Tee(sys.stderr, console_file)
     logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s")
+    print(f"Logging this session to {console_path} and {args.events_path}")
     try:
         if args.keyboard_only:
-            OperatorConsole(create_game()).run()
+            OperatorConsole(create_game(event_log=args.events_path)).run()
         else:
             run_integrated(args)
     except KeyboardInterrupt:
