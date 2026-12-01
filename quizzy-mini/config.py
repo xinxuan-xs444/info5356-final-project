@@ -40,6 +40,9 @@ TTS_PIPER_LENGTH_SCALE = 1.15  # stretch each syllable for clearer question deli
 TTS_LINE_PAUSE = 0.3           # short pause between consecutive lines
 SPEAKER_DEVICE = None          # None = default, or a name substring such as "Reachy"
 MIC_DEVICE = None              # list devices with: python -m speech.demo devices
+TTS_OUTPUT_GAIN = 1.6          # software volume boost applied to every synthesized line (1.0 = unchanged);
+                                # raised because Reachy Mini's speaker is hard to hear over a noisy classroom
+ROBOT_OUTPUT_VOLUME = 100      # 0-100: hardware speaker volume set on the robot at startup (best-effort)
 
 # Listening (speech-to-text)
 STT_ENGINE = "openai"          # "openai" (cloud; local Whisper as backup if installed) or "local"

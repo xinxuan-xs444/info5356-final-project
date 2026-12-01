@@ -290,8 +290,10 @@ class GameController:
             question, value = mistake
             self.emit("explain_wrong_answer", question=question, value=value)
 
-    def start_teaching(self) -> None:
+    def start_teaching(self, *, timed_out: bool = False) -> None:
         self.round.attempt = Attempt.HINT
+        if timed_out:
+            self.say("Ding ding ding! Time's over - I'll give you guys a hint!")
         self.say(f"Hint: {self.round.question['hint']}")
         self.say(f"Take {config.HINT_THINK_DURATION} seconds to work it out.")
         self.transition(GameState.HINT_THINK)
@@ -356,7 +358,7 @@ class GameController:
         elif self.state in (GameState.HINT_THINK, GameState.FOLLOW_UP_THINK):
             self.open_buzz(GameState.TEACH, "Buzz open to both teams!")
         elif self.state in (GameState.BUZZ_OPEN, GameState.STEAL):
-            self.start_teaching()
+            self.start_teaching(timed_out=True)
         elif self.state is GameState.JUDGE:
             self.judge(False, timed_out=True)
         elif self.round.attempt is Attempt.HINT:

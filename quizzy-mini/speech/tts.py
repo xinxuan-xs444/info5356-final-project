@@ -60,6 +60,50 @@ def speakable(text: str) -> str:
     return " ".join(text.split())
 
 
+def apply_output_gain(samples):
+    """Boost synthesized audio by config.TTS_OUTPUT_GAIN, hard-clipped to stay in [-1, 1].
+
+    Every TTS voice funnels through SoundDevicePlayer or ReachyMiniPlayer, so this is the one
+    place a volume fix needs to live. Classrooms are noisy and the cloud/local voices are not
+    normalized to full scale, so a software boost is the most reliable fix even when the robot's
+    own speaker is already turned all the way up (see set_robot_volume below).
+    """
+    import numpy as np
+
+    import config
+
+    gain = getattr(config, "TTS_OUTPUT_GAIN", 1.0)
+    if gain == 1.0:
+        return samples
+    return np.clip(np.asarray(samples, dtype=np.float32) * gain, -1.0, 1.0)
+
+
+def set_robot_volume(mini, volume: int | None = None) -> bool:
+    """Best-effort: set Reachy Mini's own hardware speaker volume (0-100) via the daemon's
+    local REST API. This is the robot-wide system volume, separate from apply_output_gain's
+    per-line software boost -- call this once at startup. Never raises; returns False (and
+    logs) if the daemon is an older build without the /volume route, or isn't reachable.
+    """
+    import config
+
+    if volume is None:
+        volume = getattr(config, "ROBOT_OUTPUT_VOLUME", 100)
+    host = getattr(mini, "host", "localhost") or "localhost"
+    port = getattr(mini, "port", 8000)
+    try:
+        import requests
+
+        response = requests.post(
+            f"http://{host}:{port}/api/volume/set", json={"volume": int(volume)}, timeout=3
+        )
+        response.raise_for_status()
+        log.info("Reachy Mini speaker volume set to %s", volume)
+        return True
+    except Exception as error:  # old daemon build, no network lib, robot offline, etc.
+        log.warning("Could not set Reachy Mini's hardware volume (%s); use the robot app instead", error)
+        return False
+
+
 class SoundDevicePlayer:
     """Plays float32 audio on a sounddevice output (None = default, or a name substring like "Reachy")."""
 
@@ -74,10 +118,13 @@ class SoundDevicePlayer:
         self._stop = threading.Event()
 
     def play(self, samples, rate: int) -> None:
+        import numpy as np
+
         from .stt import resample
 
         self._stop.clear()
         audio = resample(samples, rate, self.rate)
+        audio = apply_output_gain(audio)
         block = max(1, self.rate // 20)
         with self._sd.OutputStream(device=self.device, samplerate=self.rate, channels=1, dtype="float32") as stream:
             for start in range(0, len(audio), block):
@@ -103,6 +150,7 @@ class ReachyMiniPlayer:
         self._stop.clear()
         if len(samples) == 0:
             return
+        samples = apply_output_gain(samples)
         audio = getattr(self.media, "audio", None)
         wireless = getattr(getattr(self.media, "backend", None), "value", None) == "webrtc"
         out_rate = self.media.get_output_audio_samplerate()
@@ -385,5 +433,6 @@ def time_to_say(text: str, rate_wpm: int = 165) -> float:
 
 
 __all__ = ["TTSEngine", "PrintTTS", "MacSayTTS", "ReachyMiniTTS", "Pyttsx3TTS", "FallbackTTS", "SoundDevicePlayer",
-           "ReachyMiniPlayer", "make_tts", "make_local_tts", "speakable", "time_to_say"]
+           "ReachyMiniPlayer", "make_tts", "make_local_tts", "speakable", "time_to_say",
+           "apply_output_gain", "set_robot_volume"]
 

@@ -9,6 +9,7 @@ import numpy as np
 
 from speech import stt
 from speech.stt import AudioClip, Endpointer, Listener, ScriptedListener, WhisperSTT, resample
+import config
 from speech.tts import MacSayTTS, PrintTTS, make_tts, speakable
 
 RATE = stt.SAMPLE_RATE
@@ -317,6 +318,7 @@ class FakeDevices(unittest.TestCase):
         media.start_playing.assert_called_once()
         pushed = media.push_audio_sample.call_args[0][0]
         self.assertEqual(len(pushed), 1600)
-        self.assertAlmostEqual(float(pushed[0]), 1000 / 32768, places=4)
+        expected = (1000 / 32768) * config.TTS_OUTPUT_GAIN
+        self.assertAlmostEqual(float(pushed[0]), expected, places=4)
         tts.stop()
         media.clear_player.assert_called_once()

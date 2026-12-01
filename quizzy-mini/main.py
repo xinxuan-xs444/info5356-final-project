@@ -150,6 +150,10 @@ def run_integrated(args) -> None:
     buzzes, answers, commands = Queue(), Queue(), Queue()
     with ExitStack() as stack:
         mini = start_adapter("Reachy Mini", connect_robot)
+        if mini is not None:
+            from speech.tts import set_robot_volume
+
+            set_robot_volume(mini)
         # Idle head motion would move the camera out of its calibrated position during buzzing.
         robot = stack.enter_context(RobotMotion(mini=mini, dry_run=mini is None,
                                                idle_interval=float("inf")))

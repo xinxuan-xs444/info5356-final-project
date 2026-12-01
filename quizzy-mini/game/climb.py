@@ -241,7 +241,7 @@ class ClimbGame:
             self.missed_chance()
         return True
 
-    def missed_chance(self):
+    def missed_chance(self, *, timed_out: bool = False):
         self.phase_deadline = None
         self.answer_review = None
         if self.retry:
@@ -251,6 +251,8 @@ class ClimbGame:
         self.retry = True
         self.transition(GameState.HINT_THINK)
         self.emit("look_neutral")
+        if timed_out:
+            self.say("Ding ding ding! Time's over - I'll give you guys a hint!")
         self.say(f"Hint: {self.round.question['hint']} You have one more chance.")
         if not self.is_speaking():
             self.open_chance(HINT_CHANCE_SECONDS)
@@ -283,7 +285,7 @@ class ClimbGame:
             self.finish(False)
             return
         if self.phase_deadline is not None and now >= self.phase_deadline:
-            self.missed_chance()
+            self.missed_chance(timed_out=True)
         elif not self.is_speaking():
             if self.state is GameState.ASK:
                 self.open_chance(FIRST_CHANCE_SECONDS)
