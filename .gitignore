@@ -228,3 +228,7 @@ events*.jsonl
 
 # Local mountain-climb results
 quizzy-climb.sqlite3*
+
+# Experiment session logs (robot/vision/game event JSONL + console transcripts)
+quizzy-mini/logs/*
+!quizzy-mini/logs/.gitkeep
