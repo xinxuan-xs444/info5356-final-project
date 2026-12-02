@@ -1,12 +1,212 @@
 [
   {
-    "question": "What does CPU stand for?",
-    "answers": ["Central Processing Unit", "Computer Personal Unit", "Central Program Utility"],
-    "correct_answer": "Central Processing Unit"
+    "id": 1,
+    "difficulty": "easy",
+    "question": "A pizza shop sells 3 slices for 6 dollars. How much do 7 slices cost?",
+    "answer": 14,
+    "unit": "dollars",
+    "hint": "First, find the price of one slice.",
+    "solution": [
+      "Three slices cost 6 dollars.",
+      "One slice costs 2 dollars.",
+      "Seven slices cost 14 dollars."
+    ],
+    "mini_question": "How much do 5 slices cost?",
+    "mini_answer": 10
   },
   {
-    "question": "Which language is commonly used for web page behavior?",
-    "answers": ["Python", "JavaScript", "HTML"],
-    "correct_answer": "JavaScript"
+    "id": 2,
+    "difficulty": "easy",
+    "question": "A store sells 4 notebooks for 12 dollars. How much do 9 notebooks cost?",
+    "answer": 27,
+    "unit": "dollars",
+    "hint": "First, find the price of one notebook.",
+    "solution": [
+      "Four notebooks cost 12 dollars.",
+      "One notebook costs 3 dollars.",
+      "Nine notebooks cost 27 dollars."
+    ],
+    "mini_question": "How much do 6 notebooks cost?",
+    "mini_answer": 18
+  },
+  {
+    "id": 3,
+    "difficulty": "easy",
+    "question": "A bakery uses 4 cups of flour to make 8 cookies. How many cookies can they make with 10 cups of flour?",
+    "answer": 20,
+    "unit": "cookies",
+    "hint": "First, find how many cookies one cup of flour makes.",
+    "solution": [
+      "Four cups of flour make 8 cookies.",
+      "One cup of flour makes 2 cookies.",
+      "Ten cups of flour make 20 cookies."
+    ],
+    "mini_question": "How many cookies can they make with 6 cups of flour?",
+    "mini_answer": 12
+  },
+  {
+    "id": 4,
+    "difficulty": "easy",
+    "question": "A farm stand sells 5 apples for 10 dollars. How much do 8 apples cost?",
+    "answer": 16,
+    "unit": "dollars",
+    "hint": "First, find the price of one apple.",
+    "solution": [
+      "Five apples cost 10 dollars.",
+      "One apple costs 2 dollars.",
+      "Eight apples cost 16 dollars."
+    ],
+    "mini_question": "How much do 3 apples cost?",
+    "mini_answer": 6
+  },
+  {
+    "id": 5,
+    "difficulty": "easy",
+    "question": "A school buys 6 tickets for a trip for 24 dollars. How much will 9 tickets cost?",
+    "answer": 36,
+    "unit": "dollars",
+    "hint": "First, find the price of one ticket.",
+    "solution": [
+      "Six tickets cost 24 dollars.",
+      "One ticket costs 4 dollars.",
+      "Nine tickets cost 36 dollars."
+    ],
+    "mini_question": "How much will 4 tickets cost?",
+    "mini_answer": 16
+  },
+  {
+    "id": 6,
+    "difficulty": "medium",
+    "question": "A 120-dollar pair of jeans is on sale for 30 percent off. What is the sale price?",
+    "answer": 84,
+    "unit": "dollars",
+    "hint": "First, find 30 percent of the original price.",
+    "solution": [
+      "30 percent of 120 dollars is 36 dollars.",
+      "Subtract the discount: 120 minus 36.",
+      "The sale price is 84 dollars."
+    ],
+    "mini_question": "A 60-dollar jacket is on sale for 30 percent off. What is the sale price?",
+    "mini_answer": 42
+  },
+  {
+    "id": 7,
+    "difficulty": "medium",
+    "question": "In a class of 32 students, 24 students passed the test. What percent of students passed?",
+    "answer": 75,
+    "unit": "percent",
+    "hint": "Divide the number who passed by the total number of students.",
+    "solution": [
+      "24 out of 32 students passed.",
+      "24 divided by 32 equals 0.75.",
+      "0.75 equals 75 percent."
+    ],
+    "mini_question": "In a class of 25 students, 20 students passed. What percent passed?",
+    "mini_answer": 80
+  },
+  {
+    "id": 8,
+    "difficulty": "medium",
+    "question": "A store buys a watch for 40 dollars and sells it for 64 dollars. What is the percent markup?",
+    "answer": 60,
+    "unit": "percent",
+    "hint": "Find how much the price increased, then divide by the original price.",
+    "solution": [
+      "The price increased from 40 to 64 dollars.",
+      "That is an increase of 24 dollars.",
+      "24 divided by 40 equals 60 percent."
+    ],
+    "mini_question": "A store buys a lamp for 20 dollars and sells it for 25 dollars. What is the percent markup?",
+    "mini_answer": 25
+  },
+  {
+    "id": 9,
+    "difficulty": "medium",
+    "question": "A meal costs 50 dollars. Olivia leaves a 20 percent tip. How much is the tip?",
+    "answer": 10,
+    "unit": "dollars",
+    "hint": "Find 20 percent of the meal cost.",
+    "solution": [
+      "10 percent of 50 dollars is 5 dollars.",
+      "20 percent is double that.",
+      "The tip is 10 dollars."
+    ],
+    "mini_question": "A meal costs 40 dollars. Mia leaves a 10 percent tip. How much is the tip?",
+    "mini_answer": 4
+  },
+  {
+    "id": 10,
+    "difficulty": "medium",
+    "question": "A toy costs 25 dollars. The price increases by 20 percent. What is the new price?",
+    "answer": 30,
+    "unit": "dollars",
+    "hint": "First, find 20 percent of the original price.",
+    "solution": [
+      "20 percent of 25 dollars is 5 dollars.",
+      "Add the increase: 25 plus 5.",
+      "The new price is 30 dollars."
+    ],
+    "mini_question": "A toy costs 50 dollars. The price increases by 10 percent. What is the new price?",
+    "mini_answer": 55
+  },
+  {
+    "id": 11,
+    "difficulty": "hard",
+    "question": "A recipe uses flour and sugar in a ratio of 3 to 2. If the recipe uses 6 cups of sugar, how many cups of flour are needed?",
+    "answer": 9,
+    "unit": "cups",
+    "hint": "Find how many times bigger 6 is than 2, then scale the flour side the same way.",
+    "solution": [
+      "Flour to sugar is in a ratio of 3 to 2.",
+      "6 cups of sugar is 3 times 2 cups.",
+      "So flour is 3 times 3, which is 9 cups."
+    ],
+    "mini_question": "If the recipe uses 10 cups of sugar, how many cups of flour are needed?",
+    "mini_answer": 15
+  },
+  {
+    "id": 12,
+    "difficulty": "hard",
+    "question": "Red and blue marbles are in a bag in a ratio of 2 to 3. There are 10 red marbles. How many marbles are there in total?",
+    "answer": 25,
+    "unit": "marbles",
+    "hint": "Find how many times bigger 10 is than the red share of the ratio, then scale the whole ratio the same way.",
+    "solution": [
+      "Red to blue is a ratio of 2 to 3, which is 5 total parts.",
+      "10 red marbles is 5 times 2.",
+      "So the total is 5 times 5, which is 25 marbles."
+    ],
+    "mini_question": "If there are 14 red marbles in the same ratio, how many marbles are there in total?",
+    "mini_answer": 35
+  },
+  {
+    "id": 13,
+    "difficulty": "hard",
+    "question": "A map is drawn with a scale of 2 centimeters to 5 kilometers. Two towns are 10 centimeters apart on the map. How many kilometers apart are they?",
+    "answer": 25,
+    "unit": "kilometers",
+    "hint": "Find how many times bigger 10 is than 2, then scale the kilometers the same way.",
+    "solution": [
+      "The scale is 2 centimeters to 5 kilometers.",
+      "10 centimeters is 5 times 2 centimeters.",
+      "So the real distance is 5 times 5, which is 25 kilometers."
+    ],
+    "mini_question": "Using the same scale, how far apart are two towns that are 6 centimeters apart on the map?",
+    "mini_answer": 15
+  },
+  {
+    "id": 14,
+    "difficulty": "hard",
+    "question": "A basketball team's points and rebounds are in a ratio of 4 to 1. If the team scores 64 points, how many rebounds do they have?",
+    "answer": 16,
+    "unit": "rebounds",
+    "hint": "Find how many times bigger 64 is than 4, then apply that to the rebounds side of the ratio.",
+    "solution": [
+      "Points to rebounds is a ratio of 4 to 1.",
+      "64 points is 16 times 4.",
+      "So rebounds are 16 times 1, which is 16."
+    ],
+    "mini_question": "If the team scores 32 points, how many rebounds do they have, using the same ratio?",
+    "mini_answer": 8
   }
 ]

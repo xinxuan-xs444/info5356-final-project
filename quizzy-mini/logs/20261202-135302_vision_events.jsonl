@@ -1,0 +1,2 @@
+{"event": "window_open", "t": 852512.015, "wall": 1796237688.5050025, "eligible": [1, 2, 3, 4], "timeout_s": null}
+{"event": "window_close", "t": 852517.75, "wall": 1796237694.2258253, "reason": "buzz", "result": {"seat": 1, "confidence": 0.9164529045422872, "onset_time": 852517.218, "decided_time": 852517.578, "window_opened_time": 852512.015, "source": "vision"}, "frames": 27, "visible_seats": [1], "raised_seats": [1]}
