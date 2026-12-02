@@ -293,7 +293,8 @@ class GameController:
     def start_teaching(self, *, timed_out: bool = False) -> None:
         self.round.attempt = Attempt.HINT
         if timed_out:
-            self.say("Ding ding ding! Time's over - I'll give you guys a hint!")
+            self.emit("hint_timeout_buzzer")  # a sound effect, not spoken words
+            self.say("Time's over - I'll give you guys a hint!")
         self.say(f"Hint: {self.round.question['hint']}")
         self.say(f"Take {config.HINT_THINK_DURATION} seconds to work it out.")
         self.transition(GameState.HINT_THINK)

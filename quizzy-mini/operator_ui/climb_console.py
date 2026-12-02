@@ -35,7 +35,11 @@ class ClimbConsole(OperatorConsole):
             raise ValueError("Quizzy is already asking for the team name.")
         self.game.heard_team_name = None
         if self.ask_team_name is None:
-            self.game.say("Welcome to Quizzy Mini's Mountain Climb! What is your team name?")
+            self.game.say(
+                "Hey everyone, I'm Quizzy Mini! Welcome to Quizzy Mini's Mountain Climb -- "
+                "you're going to help me test your math skills and climb three mountains "
+                "together today. Before we start, tell me: what's your team name?"
+            )
             self.notify("Enter the name here with team COUNT NAME.")
             return
         canceled = Event()

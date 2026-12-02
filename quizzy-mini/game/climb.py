@@ -89,7 +89,12 @@ class ClimbGame:
         self.players = {seat: Player(f"P{seat:02}", f"Player {seat}", seat, self.team_name)
                         for seat in range(1, self.player_count + 1)}
         self.game_deadline = self.clock() + config.GAME_DURATION
-        self.say(f"{self.team_address}, let's climb!")
+        self.say(
+            f"{self.team_address}, let's begin our climb! Thanks for helping me out today. "
+            f"Here's how it works: I'll ask a question, and you'll have 30 seconds to answer "
+            f"-- raise your hand the moment you've got it. If time runs out, I'll give you a "
+            f"hint and 15 more seconds to work it out. Let's go!"
+        )
         self.next_question()
 
     def say(self, text):
@@ -104,7 +109,13 @@ class ClimbGame:
         if self.game_deadline is None:
             return
         now = self.clock()
-        if self.paused_at is not None or (self.explaining_solution and self.is_speaking()):
+        # The full worked-solution explanation is a teaching moment -- the 5-minute clock
+        # holds while Quizzy is speaking it, so an explanation is never rushed. Every other
+        # line (reading a question, giving a hint, calling on a seat, feedback, etc.) does
+        # NOT hold the clock -- the 5 minutes elapses regardless of whether Quizzy is
+        # mid-sentence, and the end-of-game buzzer cuts it off immediately.
+        teaching = self.is_speaking() and self.explaining_solution
+        if self.paused_at is not None or teaching:
             if self._held_since is None:
                 self._held_since = now
         elif self._held_since is not None:
@@ -121,7 +132,7 @@ class ClimbGame:
         self.state = state
         self.emit("state", state=state.name)
 
-    def next_question(self):
+    def next_question(self, *, transition_line: str | None = None):
         self.worked_solution = None
         self.answer_review = None
         self.phase_deadline = None
@@ -130,7 +141,7 @@ class ClimbGame:
         difficulty = STEPS[self.progress]
         question = self.question_bank.next_at_level(difficulty)
         if self.round is not None:
-            self.say("Next question.")
+            self.say(transition_line or "Next question.")
         self.round = Round(question)
         self.transition(GameState.ASK)
         self.emit("question", question=question["question"], difficulty=difficulty)
@@ -236,7 +247,7 @@ class ClimbGame:
             else:
                 if STEPS[self.progress] != STEPS[self.progress - 1]:
                     self.say(f"{self.team_address}, you reached the {STEPS[self.progress]} level!")
-                self.next_question()
+                self.next_question(transition_line="Good job -- let's go to our next climb!")
         else:
             self.missed_chance()
         return True
@@ -252,8 +263,9 @@ class ClimbGame:
         self.transition(GameState.HINT_THINK)
         self.emit("look_neutral")
         if timed_out:
-            self.say("Ding ding ding! Time's over - I'll give you guys a hint!")
-        self.say(f"Hint: {self.round.question['hint']} You have one more chance.")
+            self.emit("hint_timeout_buzzer")  # a sound effect, not spoken words
+            self.say("Time's over - I'll give you guys a hint!")
+        self.say(f"Hint: {self.round.question['hint']} You've got 15 more seconds.")
         if not self.is_speaking():
             self.open_chance(HINT_CHANCE_SECONDS)
 
@@ -263,7 +275,7 @@ class ClimbGame:
         if not self.explaining_solution:
             self.explain_solution()
         if not self.is_speaking():
-            self.next_question()
+            self.next_question(transition_line="Don't worry, you've got this -- let's try another one!")
 
     def explain_solution(self):
         question = self.round.question
@@ -325,11 +337,18 @@ class ClimbGame:
         self.transition(GameState.END)
         if completed:
             self.emit("look_neutral")
-            self.say(f"{self.team_address}, you reached the summit! Well done!")
+            self.say(
+                f"Congratulations, {self.team_address}! You've helped me reach the summit! "
+                f"Thank you so much for joining me on this journey -- you can check the "
+                f"leaderboard on the screen."
+            )
         else:
-            self.say(f"Time's up, {self.team_address}. You didn't reach the summit this time.")
-            if self.round is not None:
-                self.explain_solution()
+            self.emit("game_over_buzzer")  # a sound effect, not spoken words
+            self.say(
+                "Uh-oh, time's up! Five minutes are over. You all did a great job -- go check "
+                "your name on the leaderboard, right on the screen. Thanks so much for helping "
+                "me climb this mountain today!"
+            )
 
     def clear_rankings(self):
         if self.ranking is None:

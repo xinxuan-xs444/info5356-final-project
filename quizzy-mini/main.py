@@ -3,6 +3,7 @@
 import argparse
 import logging
 import sys
+import time
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
@@ -113,14 +114,25 @@ def start_adapter(name, start):
         return None
 
 
+def session_log_path(args, name):
+    """Path for this run's <name> JSONL event log under --log-dir, or None if --no-log
+    was passed. Creates the log directory (and nothing else) on first use."""
+    if args.no_log:
+        return None
+    args.log_dir.mkdir(parents=True, exist_ok=True)
+    return args.log_dir / f"{args.session_id}_{name}.jsonl"
+
+
 def start_vision(stack, mini, args, on_buzz):
     from vision import ReachyMiniSource, SeatMap, VisionService, WebcamSource, YoloPoseEstimator
 
     seats = SeatMap.load(args.seats, right_to_left=True)
     estimator = YoloPoseEstimator()
-    source = ReachyMiniSource(mini) if mini is not None else WebcamSource(args.camera)
+    use_robot_camera = mini is not None and args.vision_source != "webcam"
+    source = ReachyMiniSource(mini) if use_robot_camera else WebcamSource(args.camera)
     try:
-        service = VisionService(source, estimator, seats, on_buzz=on_buzz)
+        service = VisionService(source, estimator, seats, on_buzz=on_buzz,
+                                event_log=session_log_path(args, "vision_events"))
     except BaseException:
         source.close()
         raise
@@ -154,9 +166,13 @@ def run_integrated(args) -> None:
             from speech.tts import set_robot_volume
 
             set_robot_volume(mini)
+        if not args.no_log:
+            log.info("Session logs will be written to %s", args.log_dir)
         # Idle head motion would move the camera out of its calibrated position during buzzing.
+        robot_log = session_log_path(args, "robot_events")
         robot = stack.enter_context(RobotMotion(mini=mini, dry_run=mini is None,
-                                               idle_interval=float("inf")))
+                                               idle_interval=float("inf"),
+                                               event_log=str(robot_log) if robot_log else None))
         speech = start_adapter("Speech", start_speech)
         vision = start_adapter("Vision", lambda: start_vision(stack, mini, args, buzzes.put))
         preview = None
@@ -226,7 +242,15 @@ def main() -> None:
     parser.add_argument("--vision-preview", action=argparse.BooleanOptionalAction, default=True,
                         help="show live seat and hand-raise detection")
     parser.add_argument("--camera", type=int, default=0, help="webcam index without Reachy Mini")
+    parser.add_argument("--vision-source", choices=("auto", "webcam", "robot"), default="auto",
+                        help="auto: robot camera if connected, else webcam (default). "
+                             "webcam: force the laptop/--camera webcam even with a robot connected "
+                             "(e.g. testing against a MuJoCo-simulated body with real vision).")
+    parser.add_argument("--log-dir", type=Path, default=Path(__file__).with_name("logs"),
+                        help="directory for this session's vision/robot event JSONL logs")
+    parser.add_argument("--no-log", action="store_true", help="disable session event logging")
     args = parser.parse_args()
+    args.session_id = time.strftime("%Y%m%d-%H%M%S")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s")

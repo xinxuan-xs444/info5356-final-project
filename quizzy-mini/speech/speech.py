@@ -69,6 +69,13 @@ class _CountdownTone:
     expires_at: float
 
 
+@dataclass(frozen=True)
+class _Tone:
+    """A one-shot sound effect (not spoken text) queued in order with the speech lines."""
+
+    play: Callable[[], None]
+
+
 @dataclass
 class _Job:
     kind: str                 # "answer" or "command"
@@ -92,6 +99,8 @@ class SpeechService:
         repeat_states: tuple[str, ...] | None = None,
         review_inputs: bool = False,
         countdown_tone: Callable[[], None] | None = None,
+        hint_buzzer_tone: Callable[[], None] | None = None,
+        game_over_tone: Callable[[], None] | None = None,
         min_confidence: float | None = None,
         transcribe_budget: float | None = None,
         line_pause: float | None = None,
@@ -111,6 +120,8 @@ class SpeechService:
         self.repeat_states = tuple(config.REPEAT_LISTEN_STATES if repeat_states is None else repeat_states)
         self.review_inputs = review_inputs
         self._countdown_tone = countdown_tone
+        self._hint_buzzer_tone = hint_buzzer_tone
+        self._game_over_tone = game_over_tone
         self.min_confidence = config.ANSWER_MIN_CONFIDENCE if min_confidence is None else min_confidence
         self.transcribe_budget = config.STT_TRANSCRIBE_BUDGET if transcribe_budget is None else transcribe_budget
         self.question_provider = question_provider
@@ -196,6 +207,29 @@ class SpeechService:
             if self._countdown_tone is not None and self._running and not self._pending:
                 self._lines.put((self._speech_generation, _CountdownTone(self.clock() + 0.5)))
 
+    def _enqueue_tone(self, play: Callable[[], None] | None) -> None:
+        """Queue a one-shot sound effect in order with the speech lines (unlike the countdown
+        tick, this is never silently dropped -- it always plays, same as a spoken line would)."""
+        if play is None:
+            return
+        with self._quiet:
+            self._pending += 1
+            generation = self._speech_generation
+        self._lines.put((generation, _Tone(play)))
+        if not self._running:
+            self._drain_inline()
+
+    def _play_tone(self, generation: int, tone: "_Tone") -> None:
+        try:
+            if generation == self._speech_generation:
+                tone.play()
+        except Exception as error:
+            log.warning("Sound effect could not play: %s", error)
+        finally:
+            with self._quiet:
+                self._pending = max(0, self._pending - 1)
+                self._quiet.notify_all()
+
     @property
     def is_speaking(self) -> bool:
         with self._quiet:
@@ -267,6 +301,9 @@ class SpeechService:
             if isinstance(item[1], _CountdownTone):
                 self._play_countdown_tone(*item)
                 continue
+            if isinstance(item[1], _Tone):
+                self._play_tone(*item)
+                continue
             self._speak_one(item)
             if self.line_pause and not self._lines.empty():
                 time.sleep(self.line_pause)          # a short breath between lines sounds less robotic
@@ -277,8 +314,12 @@ class SpeechService:
                 text = self._lines.get_nowait()
             except queue.Empty:
                 return
-            if text is not None and not isinstance(text[1], _CountdownTone):
-                self._speak_one(text)
+            if text is None or isinstance(text[1], _CountdownTone):
+                continue
+            if isinstance(text[1], _Tone):
+                self._play_tone(*text)
+                continue
+            self._speak_one(text)
 
     # ------------------------------------------------------------ game events
 
@@ -291,6 +332,10 @@ class SpeechService:
                 self._set_prompt(text)
         elif event == "countdown_beep":
             self._queue_countdown_tone()
+        elif event == "hint_timeout_buzzer":
+            self._enqueue_tone(self._hint_buzzer_tone)
+        elif event == "game_over_buzzer":
+            self._enqueue_tone(self._game_over_tone)
         elif event == "answer_feedback":
             correct = data["correct"]
             value = data.get("value")
@@ -484,7 +529,11 @@ class SpeechService:
         """Ask for a team name, which may be more than one word."""
         if self.listener is None or cancel.is_set():
             return None
-        self.say("Welcome to Quizzy Mini's Mountain Climb! What is your team name?")
+        self.say(
+            "Hey everyone, I'm Quizzy Mini! Welcome to Quizzy Mini's Mountain Climb -- "
+            "you're going to help me test your math skills and climb three mountains "
+            "together today. Before we start, tell me: what's your team name?"
+        )
         while not cancel.is_set() and not self.wait_until_quiet(timeout=0.1):
             pass
         if cancel.is_set():
@@ -581,9 +630,13 @@ def build_speech_service(*, mini=None, on_answer: Callable[[HeardAnswer], None] 
             log.warning("Speech input disabled (%s). Type answers in the operator console.", error)
             listener = None
     llm = LLMHelper.from_config(c("LLM_PROVIDER", "openai"), c("LLM_MODEL", None), c("LLM_TIMEOUT", 4.0))
-    countdown_tone = ReachyMiniPlayer(mini).play_countdown_tone if mini is not None else None
+    sfx_player = ReachyMiniPlayer(mini) if mini is not None else None
+    countdown_tone = sfx_player.play_countdown_tone if sfx_player is not None else None
+    hint_buzzer_tone = sfx_player.play_ding_ding_ding if sfx_player is not None else None
+    game_over_tone = sfx_player.play_buzzer if sfx_player is not None else None
     return SpeechService(tts, listener, llm=llm, on_answer=on_answer, question_provider=question_provider,
-                         countdown_tone=countdown_tone,
+                         countdown_tone=countdown_tone, hint_buzzer_tone=hint_buzzer_tone,
+                         game_over_tone=game_over_tone,
                          repeat_states=() if review_inputs else None, review_inputs=review_inputs,
                          transcribe_budget=c("STT_TRANSCRIBE_BUDGET", 2.5))
 

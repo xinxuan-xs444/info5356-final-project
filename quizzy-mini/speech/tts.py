@@ -183,6 +183,43 @@ class ReachyMiniPlayer:
         tone = 0.25 * np.sin(samples * (2 * np.pi * 880 / rate)) * envelope
         self.play(tone.astype(np.float32), rate, ready_timeout=0)
 
+    def play_ding_ding_ding(self) -> None:
+        """Three quick bell-like chimes -- a sound effect, not a spoken line, for when a buzz
+        window times out with nobody answering (replaces saying the words "ding ding ding")."""
+        import numpy as np
+
+        rate = 16000
+        tone_len = int(rate * 0.12)
+        gap_len = int(rate * 0.08)
+        fade = int(rate * 0.01)
+        chunks = []
+        for i, freq in enumerate((1568.0, 1760.0, 1976.0)):  # G6, A6, B6: a bright little chime
+            samples = np.arange(tone_len)
+            envelope = np.ones(tone_len)
+            envelope[:fade] = np.linspace(0, 1, fade)
+            envelope[-fade:] = np.linspace(1, 0, fade)
+            chunks.append(0.35 * np.sin(samples * (2 * np.pi * freq / rate)) * envelope)
+            if i < 2:
+                chunks.append(np.zeros(gap_len))
+        sfx = np.concatenate(chunks).astype(np.float32)
+        self.play(sfx, rate, ready_timeout=0)
+
+    def play_buzzer(self) -> None:
+        """A single harsh buzzer tone -- played when the game's time runs out (not spoken)."""
+        import numpy as np
+
+        rate = 16000
+        length = int(rate * 1.0)
+        samples = np.arange(length)
+        fade = int(rate * 0.02)
+        envelope = np.ones(length)
+        envelope[:fade] = np.linspace(0, 1, fade)
+        envelope[-fade:] = np.linspace(1, 0, fade)
+        # two close, low, detuned tones beat against each other for a harsher buzz than a pure sine
+        buzz = np.sin(samples * (2 * np.pi * 180 / rate)) + np.sin(samples * (2 * np.pi * 185 / rate))
+        sfx = (0.5 * buzz * envelope * 0.5).astype(np.float32)
+        self.play(sfx, rate, ready_timeout=0)
+
     def stop(self) -> None:
         self._stop.set()
         if self._started:

@@ -138,6 +138,8 @@ def test_spoken_question_hint_and_call_control_window_boundaries():
     clock.advance(4)
     game.update()
     assert game.state is GameState.HINT_THINK
+    # Giving a hint does NOT hold the 5-minute clock (only the worked-solution explanation
+    # does), so these 4 seconds of hint narration count against elapsed time as they happen.
     assert game.elapsed_time() == 44
     pending = False
     game.update()
@@ -196,9 +198,8 @@ def test_game_timeout_takes_priority_and_ranks_progress():
     assert not game.result.completed
     assert game.result.seconds == 300
     assert game.progress == 4
-    assert lines[-2].startswith("Time's up")
-    assert f"The answer is {game.round.question['answer']:g}" in lines[-1]
-    assert game.worked_solution.steps == tuple(game.round.question["solution"])
+    assert lines[-1].startswith("Uh-oh, time's up!")
+    assert game.worked_solution is None  # no post-hoc explanation on a timeout ending
     assert game.result.rank == 1
     assert ranking.top() == [RankedClimb(1, "Peak Seekers", 300, 4)]
     game.reset()
