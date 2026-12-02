@@ -12,8 +12,9 @@ the robot, not something Quizzy says. Total time budget is 7-8 minutes per group
 >
 > Reachy's going to be your quiz host today. You're all one team, so in a second Reachy
 > will ask for a team name. Then Reachy will read math questions out loud — you'll have
-> 30 seconds to work each one out together and raise a hand when you're ready. Get it
-> right, and you climb higher up the mountain: easy, then medium, then hard.
+> 30 seconds to work each one out together and raise a hand. Once Reachy calls on you,
+> you'll have 10 seconds to answer. Get it right, and you climb higher up the mountain:
+> easy, then medium, then hard.
 >
 > Let's get started — say hi to Reachy!
 
@@ -23,8 +24,8 @@ After this, hand off to Reachy for the team-name step (`intro` / `team COUNT NAM
 ## Short version (if you're already behind schedule)
 
 > Hi, we're from Cornell Tech and this is Reachy Mini, our quiz robot. You're one team —
-> Reachy will ask for a team name, then quiz you. 30 seconds per question, raise a hand to
-> answer, and climb the mountain by getting them right. Let's go!
+> Reachy will ask for a team name, then quiz you. You'll have 30 seconds to raise a hand
+> and 10 seconds to answer once called on. Let's go!
 
 ## If a student asks mid-game
 

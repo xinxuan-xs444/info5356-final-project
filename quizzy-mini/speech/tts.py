@@ -61,13 +61,7 @@ def speakable(text: str) -> str:
 
 
 def apply_output_gain(samples):
-    """Boost synthesized audio by config.TTS_OUTPUT_GAIN, hard-clipped to stay in [-1, 1].
-
-    Every TTS voice funnels through SoundDevicePlayer or ReachyMiniPlayer, so this is the one
-    place a volume fix needs to live. Classrooms are noisy and the cloud/local voices are not
-    normalized to full scale, so a software boost is the most reliable fix even when the robot's
-    own speaker is already turned all the way up (see set_robot_volume below).
-    """
+    """Apply the existing fixed gain to sound effects."""
     import numpy as np
 
     import config
@@ -78,10 +72,61 @@ def apply_output_gain(samples):
     return np.clip(np.asarray(samples, dtype=np.float32) * gain, -1.0, 1.0)
 
 
+def _speech_gain(audio, rate: int):
+    import numpy as np
+
+    import config
+
+    if not len(audio):
+        return None
+
+    # Compare 20 ms blocks so silence between words does not lower the measured speech level.
+    block = max(1, rate // 50)
+    power = np.square(audio.reshape(len(audio), -1)).mean(axis=1)
+    starts = np.arange(0, len(audio), block)
+    block_power = np.add.reduceat(power, starts) / np.minimum(block, len(audio) - starts)
+    active = block_power[block_power >= max(0.01**2, block_power.max() * 0.2**2)]
+    if not len(active):
+        return None
+    return np.float32(min(8.0, config.TTS_TARGET_RMS / np.sqrt(active.mean())))
+
+
+def _apply_speech_gain(audio, gain):
+    import numpy as np
+
+    if gain is None:
+        return audio
+    leveled = audio * gain
+    peak = np.abs(leveled)
+    knee, limit = 0.82, 0.98
+    above_knee = peak > knee
+    leveled[above_knee] = np.copysign(
+        knee + (limit - knee) * np.tanh((peak[above_knee] - knee) / (limit - knee)),
+        leveled[above_knee],
+    )
+    return leveled
+
+
+def level_speech(samples, rate: int):
+    """Match the level of spoken parts across lines while preserving pauses and soft peaks."""
+    import numpy as np
+
+    audio = np.asarray(samples, dtype=np.float32)
+    return _apply_speech_gain(audio, _speech_gain(audio, rate))
+
+
+def _level_stream(chunks, rate):
+    # Keep one gain for the utterance so streaming does not make each syllable swell.
+    gain = None
+    for audio in chunks:
+        if gain is None:
+            gain = _speech_gain(audio, rate)
+        yield _apply_speech_gain(audio, gain)
+
+
 def set_robot_volume(mini, volume: int | None = None) -> bool:
     """Best-effort: set Reachy Mini's own hardware speaker volume (0-100) via the daemon's
-    local REST API. This is the robot-wide system volume, separate from apply_output_gain's
-    per-line software boost -- call this once at startup. Never raises; returns False (and
+    local REST API. Call once at startup to set hardware volume. Never raises; returns False (and
     logs) if the daemon is an older build without the /volume route, or isn't reachable.
     """
     import config
@@ -118,19 +163,26 @@ class SoundDevicePlayer:
         self._stop = threading.Event()
 
     def play(self, samples, rate: int) -> None:
-        import numpy as np
-
         from .stt import resample
 
         self._stop.clear()
-        audio = resample(samples, rate, self.rate)
-        audio = apply_output_gain(audio)
+        audio = level_speech(resample(samples, rate, self.rate), self.rate)
         block = max(1, self.rate // 20)
         with self._sd.OutputStream(device=self.device, samplerate=self.rate, channels=1, dtype="float32") as stream:
             for start in range(0, len(audio), block):
                 if self._stop.is_set():
                     return
                 stream.write(audio[start:start + block].reshape(-1, 1))
+
+    def play_stream(self, chunks, rate: int) -> None:
+        from .stt import resample
+
+        self._stop.clear()
+        with self._sd.OutputStream(device=self.device, samplerate=self.rate, channels=1, dtype="float32") as stream:
+            for audio in _level_stream(chunks, rate):
+                if self._stop.is_set():
+                    break
+                stream.write(resample(audio, rate, self.rate).reshape(-1, 1))
 
     def stop(self) -> None:
         self._stop.set()
@@ -144,34 +196,60 @@ class ReachyMiniPlayer:
         self._stop = threading.Event()
         self._started = False
 
-    def play(self, samples, rate: int, *, wait: bool = True, ready_timeout: float = 8) -> None:
+    def play(self, samples, rate: int, *, speech: bool = True,
+             wait: bool = True, ready_timeout: float = 8) -> None:
         from .stt import resample
 
         self._stop.clear()
         if len(samples) == 0:
             return
-        samples = apply_output_gain(samples)
-        audio = getattr(self.media, "audio", None)
-        wireless = getattr(getattr(self.media, "backend", None), "value", None) == "webrtc"
         out_rate = self.media.get_output_audio_samplerate()
         if out_rate and out_rate > 0 and out_rate != rate:
             samples, rate = resample(samples, rate, out_rate), out_rate
+        samples = level_speech(samples, rate) if speech else apply_output_gain(samples)
+        if not self._ensure_ready(ready_timeout if wait else 0):
+            return
+        self.media.push_audio_sample(samples)
+        if wait:
+            self._stop.wait(len(samples) / rate + 0.15)
+
+    def _ensure_ready(self, timeout):
         if not self._started:
             self.media.start_playing()
             self._started = True
-        # WebRTC creates its sender asynchronously after start_playing().
-        if wireless:
-            deadline = time.monotonic() + ready_timeout
-            while getattr(audio, "_appsrc", None) is None:
+        if getattr(getattr(self.media, "backend", None), "value", None) == "webrtc":
+            deadline = time.monotonic() + timeout
+            while getattr(self.media.audio, "_appsrc", None) is None:
                 remaining = deadline - time.monotonic()
-                if not wait or remaining <= 0:
+                if remaining <= 0:
                     raise RuntimeError("Reachy Mini WebRTC speaker did not become ready")
                 if self._stop.wait(min(0.05, remaining)):
-                    return
-        self.media.push_audio_sample(samples)
-        # push_audio_sample returns at once; wait for playback (interruptible) plus a small tail.
-        if wait:
-            self._stop.wait(len(samples) / rate + 0.15)
+                    return False
+        return True
+
+    def play_stream(self, chunks, rate: int) -> None:
+        from .stt import resample
+
+        self._stop.clear()
+        out_rate = self.media.get_output_audio_samplerate() or rate
+        if out_rate <= 0:
+            out_rate = rate
+        queued_until = time.monotonic()
+        sent = False
+        for audio in _level_stream(chunks, rate):
+            if self._stop.is_set():
+                return
+            if not sent and not self._ensure_ready(3.0):
+                return
+            # Keep the robot fed without queueing the entire line ahead of possible interruption.
+            if self._stop.wait(max(0, queued_until - time.monotonic() - 0.30)):
+                return
+            audio = resample(audio, rate, out_rate)
+            self.media.push_audio_sample(audio)
+            queued_until = max(queued_until, time.monotonic()) + len(audio) / out_rate
+            sent = True
+        if sent:
+            self._stop.wait(max(0, queued_until - time.monotonic()) + 0.15)
 
     def play_countdown_tone(self) -> None:
         import numpy as np
@@ -181,7 +259,7 @@ class ReachyMiniPlayer:
         samples = np.arange(length)
         envelope = np.minimum(1.0, np.minimum(samples, length - 1 - samples) / (rate * 0.005))
         tone = 0.25 * np.sin(samples * (2 * np.pi * 880 / rate)) * envelope
-        self.play(tone.astype(np.float32), rate, ready_timeout=0)
+        self.play(tone.astype(np.float32), rate, speech=False, ready_timeout=0)
 
     def play_ding_ding_ding(self) -> None:
         """Three quick bell-like chimes -- a sound effect, not a spoken line, for when a buzz
@@ -202,7 +280,7 @@ class ReachyMiniPlayer:
             if i < 2:
                 chunks.append(np.zeros(gap_len))
         sfx = np.concatenate(chunks).astype(np.float32)
-        self.play(sfx, rate, ready_timeout=0)
+        self.play(sfx, rate, speech=False, ready_timeout=0)
 
     def play_buzzer(self) -> None:
         """A single harsh buzzer tone -- played when the game's time runs out (not spoken)."""
@@ -218,7 +296,7 @@ class ReachyMiniPlayer:
         # two close, low, detuned tones beat against each other for a harsher buzz than a pure sine
         buzz = np.sin(samples * (2 * np.pi * 180 / rate)) + np.sin(samples * (2 * np.pi * 185 / rate))
         sfx = (0.5 * buzz * envelope * 0.5).astype(np.float32)
-        self.play(sfx, rate, ready_timeout=0)
+        self.play(sfx, rate, speech=False, ready_timeout=0)
 
     def stop(self) -> None:
         self._stop.set()

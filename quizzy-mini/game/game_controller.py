@@ -26,6 +26,7 @@ class GameState(Enum):
     SCORE = auto()
     END = auto()
     REVIEW = auto()
+    OPENING = auto()
 
 
 class Attempt(Enum):

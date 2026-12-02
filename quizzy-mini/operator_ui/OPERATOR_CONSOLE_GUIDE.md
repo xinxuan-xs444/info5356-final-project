@@ -22,11 +22,11 @@ With everyone seated and visible, press `c` to calibrate and `s` to save. Quit t
 
 Quizzy asks for the team's name. The game window shows the name Quizzy heard, and the operator window shows it for review. Click **Confirm** or enter `confirm` to accept it. Enter `team 4 Peak Seekers` to replace it or `intro` to ask again. Use `players 5` to select five players. Quizzy greets the confirmed team. Once the name and player count are ready, click **Start climb** or enter `start` in the operator window.
 
-Every group has five minutes. Two correct easy answers, two correct medium answers, and one correct hard answer reach the summit. Each climb advances one step per correct answer. All finished sessions appear in the local rankings, including timeouts at 5:00. Results sort by whole elapsed seconds, then by correct answers from most to fewest. Matching times and scores share a rank.
+Every group has five minutes. The clock starts after Quizzy finishes the opening instructions, as the first question begins. Two correct easy answers, two correct medium answers, and one correct hard answer reach the summit. Each climb advances one step per correct answer. All finished sessions appear in the local rankings, including timeouts at 5:00. Results sort by whole elapsed seconds, then by correct answers from most to fewest. Matching times and scores share a rank.
 
 ## Answer questions
 
-1. After Quizzy finishes the question, players have 30 seconds to raise a hand and answer. Quizzy calls on the team before listening for its answer.
+1. After Quizzy finishes the question, players have 30 seconds to raise a hand. An accepted buzz stops that countdown. Once Quizzy calls on the team, a separate 10-second answer window starts. The overall game clock keeps running.
 2. A wrong answer or an expired first window triggers a hint. The hint appears alongside the question. After Quizzy reads it, the team has 15 seconds for one final attempt.
 3. After a failed final attempt, Quizzy gives the answer and explains the solution before asking another question at the same difficulty. If the game timer expires, Quizzy explains the unanswered question.
 

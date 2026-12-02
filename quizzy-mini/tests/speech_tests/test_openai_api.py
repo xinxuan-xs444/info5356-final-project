@@ -184,11 +184,58 @@ class Voice(unittest.TestCase):
         self.assertEqual(payload["voice"], "coral")
         self.assertEqual(payload["response_format"], "pcm")
         self.assertEqual(payload["input"], "Hello, I'm Quizzy!")
-        self.assertIn("game-show host", payload["instructions"])
+        self.assertIn("conversational voice", payload["instructions"])
         samples, rate = player.played[0]
         self.assertEqual(rate, TTS_SAMPLE_RATE)
         self.assertEqual(len(samples), 2400)
         self.assertAlmostEqual(float(samples[0]), 0.25)
+
+    def test_stream_plays_before_response_ends_and_reuses_complete_audio(self):
+        received = []
+
+        class StreamPlayer(FakePlayer):
+            def play_stream(self, chunks, rate):
+                for samples in chunks:
+                    self.play(samples, rate)
+
+        player = StreamPlayer()
+
+        def stream(url, body, headers, timeout):
+            received.append((url, json.loads(body), timeout))
+            pcm = self.pcm(4200)
+            yield pcm[:1001]
+            yield pcm[1001:8001]
+            self.assertEqual(len(player.played), 1)
+            yield pcm[8001:]
+
+        tts = OpenAITTS(player, OpenAIClient("sk-test", stream_transport=stream), speed=1.12)
+        tts.prepare("First question")
+        self.assertEqual(received, [])
+        tts.speak("First question")
+        self.assertEqual(sum(len(audio) for audio, _ in player.played), 4200)
+        self.assertEqual(received[0][1]["speed"], 1.12)
+        self.assertEqual(received[0][2], 3.0)
+        tts.speak("First question")
+        self.assertEqual(len(received), 1)
+        self.assertEqual(sum(len(audio) for audio, _ in player.played), 8400)
+
+    def test_interrupted_cloud_audio_falls_back_to_full_local_line(self):
+        class StreamPlayer(FakePlayer):
+            def play_stream(self, chunks, rate):
+                for samples in chunks:
+                    self.play(samples, rate)
+
+        def stream(*args):
+            yield self.pcm(4000)
+            raise TimeoutError("stream stalled")
+
+        player = StreamPlayer()
+        local = QuietTTS()
+        voice = FallbackTTS(OpenAITTS(player, OpenAIClient("sk-test", stream_transport=stream)), local)
+        voice.speak("How many?")
+        self.assertEqual(len(player.played), 1)
+        self.assertEqual(player.stopped, 1)
+        self.assertEqual(local.spoken, ["How many?"])
 
     def test_tts1_gets_no_instructions(self):
         net = FakeNet(self.pcm())

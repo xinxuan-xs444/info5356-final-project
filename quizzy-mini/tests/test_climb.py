@@ -119,6 +119,20 @@ def test_spoken_question_hint_and_call_control_window_boundaries():
 
     game = ClimbGame(clock=clock, emit=emit, is_speaking=lambda: pending)
     start(game)
+    assert game.state is GameState.OPENING
+    clock.advance(32)
+    game.update()
+    assert game.state is GameState.OPENING
+    assert game.elapsed_time() == 0
+    assert game.game_deadline is None and game.phase_deadline is None
+    assert game.round is None
+    assert not game.skip()
+    assert not any(event in ("question", "countdown_beep", "buzz_open") for event, _ in events)
+    pending = False
+    game.update()
+    assert game.game_deadline == clock() + 300
+    assert game.elapsed_time() == 0
+    assert game.state is GameState.ASK
     clock.advance(10)
     game.update()
     assert game.state is GameState.ASK
@@ -151,6 +165,50 @@ def test_spoken_question_hint_and_call_control_window_boundaries():
     game.update()
     assert game.state is GameState.JUDGE
     assert events[-1] == ("answer_open", {"seat": 2, "timeout": 12, "window_id": 1})
+
+
+
+def test_late_buzz_gets_full_answer_window_after_callout():
+    clock = Clock()
+    events = []
+    speaking = False
+
+    def emit(event, **data):
+        nonlocal speaking
+        events.append((event, data))
+        if event == "say" and data["text"].endswith("what is your answer?"):
+            speaking = True
+
+    game = ClimbGame(clock=clock, emit=emit, is_speaking=lambda: speaking)
+    start(game)
+    clock.advance(29.5)
+    assert game.buzz(1)
+    assert game.state is GameState.CALL
+    assert game.phase_deadline is None
+    clock.advance(4)
+    game.update()
+    assert game.state is GameState.CALL
+    assert game.elapsed_time() == 33.5
+    speaking = False
+    game.update()
+    assert game.phase_deadline == clock() + 10
+    assert events[-1] == ("answer_open", {"seat": 1, "timeout": 10, "window_id": 1})
+    clock.advance(9.5)
+    assert game.answer(game.round.question["answer"])
+
+
+def test_first_answer_window_is_capped_by_the_game_deadline():
+    clock = Clock()
+    events = []
+    game = ClimbGame(clock=clock, emit=lambda event, **data: events.append((event, data)))
+    start(game)
+    clock.advance(293)
+    assert game.skip()
+    assert game.buzz(1)
+    assert events[-1] == ("answer_open", {"seat": 1, "timeout": 7, "window_id": 1})
+    clock.advance(7)
+    game.update()
+    assert game.state is GameState.END
 
 
 @pytest.mark.parametrize("last_chance", ["wrong", "timeout"])
@@ -293,7 +351,7 @@ def test_spoken_answer_only_scores_after_confirmation_and_keeps_clock_running():
     console = ClimbConsole(game)
     start(game)
     assert game.buzz(1)
-    clock.advance(24)
+    clock.advance(4)
     assert console.receive_answer(heard(game, game.round.question["answer"]))
     assert game.phase_deadline - clock() == 6
     assert game.state is GameState.REVIEW
@@ -302,7 +360,7 @@ def test_spoken_answer_only_scores_after_confirmation_and_keeps_clock_running():
     game.update()
     assert game.state is GameState.REVIEW
     assert game.phase_deadline - clock() == 3
-    assert game.elapsed_time() == 27
+    assert game.elapsed_time() == 7
     console.execute("confirm")
     assert game.progress == 1
     assert game.answer_review is None
@@ -315,7 +373,7 @@ def test_answer_review_expires_when_the_question_clock_runs_out():
     console = ClimbConsole(game)
     start(game)
     assert game.buzz(1)
-    clock.advance(24)
+    clock.advance(4)
     assert console.receive_answer(heard(game, game.round.question["answer"]))
     clock.advance(6)
     console.execute("confirm")
@@ -344,14 +402,14 @@ def test_rejected_or_unparsed_input_does_not_consume_an_attempt():
     start(game)
     assert game.buzz(1)
     original_window = game.answer_window
-    clock.advance(12)
+    clock.advance(2)
     assert console.receive_answer(heard(game, kind="unparsed", text="I think it's..."))
     console.execute("confirm")
     assert game.state is GameState.REVIEW
     clock.advance(3)
     console.execute("reject")
     assert game.state is GameState.JUDGE
-    assert game.phase_deadline == clock() + 15
+    assert game.phase_deadline == clock() + 5
     assert not console.receive_answer(heard(game, 123, window_id=original_window))
     assert console.receive_answer(heard(game, kind="dont_know", text="I don't know"))
     assert not game.retry
@@ -389,6 +447,8 @@ def test_final_question_miss_speaks_solution_with_frozen_timers(second_failure):
 
     game = ClimbGame(clock=clock, emit=emit, is_speaking=lambda: pending)
     start(game)
+    pending = False
+    game.update()
     pending = False
     game.update()
     question = game.round.question

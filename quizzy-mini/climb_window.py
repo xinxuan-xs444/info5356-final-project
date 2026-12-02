@@ -225,6 +225,7 @@ class ClimbWindow:
         status = {
             GameState.INTRODUCE: ("Team name awaiting confirmation." if game.heard_team_name
                                   else "Get your team name ready."),
+            GameState.OPENING: "Listen to the game introduction.",
             GameState.ASK: "Listen to the question.",
             GameState.BUZZ_OPEN: "Raise your hand to answer.",
             GameState.CALL: "Quizzy is calling on your team.",

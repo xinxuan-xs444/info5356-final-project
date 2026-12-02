@@ -280,6 +280,30 @@ class FakeDevices(unittest.TestCase):
         recorder.close()
         media.stop_recording.assert_called_once()
 
+    def test_voice_level_matches_quiet_and_loud_utterances_with_pauses(self):
+        from speech.tts import level_speech
+
+        rate = 16000
+        wave = np.sin(2 * np.pi * 400 * np.arange(rate) / rate).astype(np.float32)
+        for amplitude in (0.09, 0.8):
+            samples = np.concatenate((wave * amplitude, np.zeros(rate, dtype=np.float32)))
+            result = level_speech(samples, rate)
+            self.assertAlmostEqual(float(np.sqrt(np.mean(result[:rate] ** 2))), config.TTS_TARGET_RMS, places=4)
+            self.assertTrue(np.all(result[rate:] == 0))
+            self.assertEqual(result.dtype, np.float32)
+
+    def test_voice_limiter_softens_peaks_and_leaves_silence_alone(self):
+        from speech.tts import level_speech
+
+        samples = np.full(320, 0.055, dtype=np.float32)
+        samples[:2] = [0.3, -0.5]
+        result = level_speech(samples, 16000)
+        self.assertGreater(result[0], 0.9)
+        self.assertGreater(abs(result[1]), result[0])
+        self.assertLess(float(np.max(np.abs(result))), 1.0)
+        silence = np.zeros(640, dtype=np.float32)
+        np.testing.assert_array_equal(level_speech(silence, 16000), silence)
+
     def test_countdown_tone_uses_reachy_audio_samples(self):
         from speech.tts import ReachyMiniPlayer
 
@@ -294,7 +318,25 @@ class FakeDevices(unittest.TestCase):
         tone, = media.push_audio_sample.call_args.args
         self.assertEqual(tone.dtype, np.float32)
         self.assertAlmostEqual(len(tone) / 48000, 0.085)
-        self.assertGreater(float(np.max(tone)), 0.2)
+        self.assertAlmostEqual(float(np.max(tone)), 0.25 * config.TTS_OUTPUT_GAIN, places=3)
+
+    def test_robot_stream_pushes_first_buffer_before_next_audio_arrives(self):
+        from speech.tts import ReachyMiniPlayer
+
+        media = mock.MagicMock()
+        media.backend.value = "webrtc"
+        media.audio._appsrc = object()
+        media.get_output_audio_samplerate.return_value = 48000
+        player = ReachyMiniPlayer(mock.MagicMock(media=media))
+
+        def chunks():
+            yield tone(0.04, rate=24000).astype(np.float32)
+            media.push_audio_sample.assert_called_once()
+            yield tone(0.04, rate=24000).astype(np.float32)
+
+        player.play_stream(chunks(), 24000)
+        self.assertEqual(media.push_audio_sample.call_count, 2)
+        media.start_playing.assert_called_once()
 
     def test_reachy_tts_pushes_synthesized_audio(self):
         import wave
@@ -318,7 +360,6 @@ class FakeDevices(unittest.TestCase):
         media.start_playing.assert_called_once()
         pushed = media.push_audio_sample.call_args[0][0]
         self.assertEqual(len(pushed), 1600)
-        expected = (1000 / 32768) * config.TTS_OUTPUT_GAIN
-        self.assertAlmostEqual(float(pushed[0]), expected, places=4)
+        self.assertAlmostEqual(float(pushed[0]), (1000 / 32768) * 8, places=4)
         tts.stop()
         media.clear_player.assert_called_once()

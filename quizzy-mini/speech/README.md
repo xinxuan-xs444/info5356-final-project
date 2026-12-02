@@ -128,8 +128,9 @@ the Mac with the demo commands above.
 | `TTS_OPENAI_MODEL`, `TTS_OPENAI_VOICE` | `gpt-4o-mini-tts`, `coral` | `tts-1` is faster but has no style control |
 | `TTS_INSTRUCTIONS` | None | voice style; None = cheerful game-show host for 11–13 year olds |
 | `TTS_TIMEOUT` | 6 s | then that line uses the local voice |
-| `TTS_OPENAI_SPEED` | `1.08` | cloud playback speed relative to the default voice |
-| `TTS_PIPER_LENGTH_SCALE` | `1.15` | offline Piper duration multiplier. Lower values speak faster. |
+| `TTS_OPENAI_SPEED` | `1.12` | cloud playback speed relative to the default voice |
+| `TTS_PIPER_LENGTH_SCALE` | `1.0` | offline Piper duration multiplier. Lower values speak faster. |
+| `TTS_TARGET_RMS` | `0.40` | target level for voiced parts of each utterance |
 | `TTS_FALLBACK`, `TTS_VOICE`, `TTS_RATE` | auto, Samantha, 140 | the local fallback voice |
 | `SPEAKER_DEVICE`, `MIC_DEVICE` | None | device name substrings; None = system default |
 | `STT_ENGINE`, `STT_OPENAI_MODEL` | `openai`, `gpt-4o-transcribe` | or `gpt-4o-mini-transcribe` / `whisper-1`; `local` = offline Whisper |

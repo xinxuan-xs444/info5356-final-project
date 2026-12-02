@@ -28,20 +28,20 @@ ADDRESSING_TEAM = "team"
 
 # Voice (text-to-speech)
 TTS_ENGINE = "openai"          # "openai" (cloud + local fallback) or a local-only: "say", "reachy", "pyttsx3", "print"
-TTS_OPENAI_SPEED = 1.08        # slightly faster than the default cloud voice
+TTS_OPENAI_SPEED = 1.12        # brisk but still conversational
 TTS_OPENAI_MODEL = "gpt-4o-mini-tts"   # or "tts-1" (faster, no style control) / "tts-1-hd"
 TTS_OPENAI_VOICE = "coral"     # alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, ...
 TTS_INSTRUCTIONS = None        # None = the built-in game-show host style (speech/openai_api.py)
-TTS_TIMEOUT = 6.0              # seconds before a line falls back to the local voice
+TTS_TIMEOUT = 6.0              # buffered timeout; streaming reads are capped at 3 seconds
 TTS_FALLBACK = "auto"          # local voice: "auto" (say on macOS, pyttsx3 elsewhere), "say", "pyttsx3", "print"
 TTS_VOICE = "Samantha"         # macOS `say` voice for the fallback; list with: say -v '?'
 TTS_RATE = 140                 # words per minute for the fallback voice
-TTS_PIPER_LENGTH_SCALE = 1.15  # stretch each syllable for clearer question delivery
+TTS_PIPER_LENGTH_SCALE = 1.0   # Piper's natural speaking pace
 TTS_LINE_PAUSE = 0.3           # short pause between consecutive lines
 SPEAKER_DEVICE = None          # None = default, or a name substring such as "Reachy"
 MIC_DEVICE = None              # list devices with: python -m speech.demo devices
-TTS_OUTPUT_GAIN = 1.6          # software volume boost applied to every synthesized line (1.0 = unchanged);
-                                # raised because Reachy Mini's speaker is hard to hear over a noisy classroom
+TTS_TARGET_RMS = 0.40         # active speech level shared by robot intro, questions, and feedback
+TTS_OUTPUT_GAIN = 1.6         # fixed gain for Reachy sound effects
 ROBOT_OUTPUT_VOLUME = 100      # 0-100: hardware speaker volume set on the robot at startup (best-effort)
 
 # Listening (speech-to-text)

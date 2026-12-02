@@ -88,14 +88,19 @@ class ClimbGame:
             raise ValueError("Set a team name before starting a new climb.")
         self.players = {seat: Player(f"P{seat:02}", f"Player {seat}", seat, self.team_name)
                         for seat in range(1, self.player_count + 1)}
-        self.game_deadline = self.clock() + config.GAME_DURATION
+        self.transition(GameState.OPENING)
         self.say(
             f"{self.team_address}, let's begin our climb! Thanks for helping me out today. "
-            f"Here's how it works: I'll ask a question, and you'll have 30 seconds to answer "
-            f"-- raise your hand the moment you've got it. If time runs out, I'll give you a "
-            f"hint and 15 more seconds to work it out. Let's go!"
+            "I'll ask a question, and you'll have 30 seconds to raise your hand. "
+            "Once I call on you, you'll have 10 seconds to answer. "
+            "If time runs out, I'll give you a hint and 15 more seconds to try. Let's go!"
         )
-        self.next_question()
+        self._begin_questions_when_quiet()
+
+    def _begin_questions_when_quiet(self):
+        if not self.is_speaking():
+            self.game_deadline = self.clock() + config.GAME_DURATION
+            self.next_question()
 
     def say(self, text):
         self.emit("say", text=text)
@@ -191,6 +196,8 @@ class ClimbGame:
 
     def _call(self, seat):
         self.round.player = self.players[seat]
+        if not self.retry:
+            self.phase_deadline = None  # The first answer clock starts after the callout.
         self.transition(GameState.CALL)
         self.emit("look_at_seat", seat=seat)
         self.say(f"{self.team_address}, what is your answer?")
@@ -198,6 +205,9 @@ class ClimbGame:
             self.open_answer()
 
     def open_answer(self):
+        if self.phase_deadline is None:
+            self._phase_number += 1
+            self.phase_deadline = self.timer_now() + config.ANSWER_DURATION
         self.transition(GameState.JUDGE)
         deadline = min(self.phase_deadline, self.game_deadline)
         self.answer_window += 1
@@ -287,6 +297,9 @@ class ClimbGame:
         self.say(f"The answer is {answer}. Here's how to solve it. {narration}")
 
     def update(self):
+        if self.state is GameState.OPENING:
+            self._begin_questions_when_quiet()
+            return
         if self.state in (GameState.INTRODUCE, GameState.END):
             return
         self._sync_timers()
@@ -368,8 +381,7 @@ class ClimbGame:
         return config.GAME_DURATION - self.remaining_game_time()
 
     def skip(self):
-        if (self.state in (GameState.INTRODUCE, GameState.END)
-                or self.paused_at is not None or self.explaining_solution):
+        if self.game_deadline is None or self.paused_at is not None or self.explaining_solution:
             return False
         self.next_question()
         return True

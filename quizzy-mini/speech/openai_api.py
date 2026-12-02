@@ -36,6 +36,9 @@ API_BASE = "https://api.openai.com/v1"
 TTS_SAMPLE_RATE = 24000       # response_format "pcm": 24 kHz, 16-bit signed little-endian, mono
 
 
+TTS_STREAM_FRAMES = int(TTS_SAMPLE_RATE * 0.16)
+
+
 class APIUnavailable(RuntimeError):
     """No key, no network, a timeout, an HTTP error, or the breaker is open."""
 
@@ -111,13 +114,29 @@ def http_post(url: str, body: bytes, headers: dict, timeout: float) -> bytes:
         raise APIUnavailable(str(error)) from error
 
 
+def http_stream(url: str, body: bytes, headers: dict, timeout: float):
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            while chunk := response.read1(9600):
+                yield chunk
+    except urllib.error.HTTPError as error:
+        raise APIUnavailable(f"HTTP {error.code}: {error.reason}") from error
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise APIUnavailable(str(error)) from error
+
+
 class OpenAIClient:
     """Shared key, base URL and transport. `transport` is swappable for tests."""
 
-    def __init__(self, key: str | None = None, *, base_url: str = API_BASE, transport: Transport | None = None) -> None:
+    def __init__(self, key: str | None = None, *, base_url: str = API_BASE,
+                 transport: Transport | None = None, stream_transport=None) -> None:
         self.key = key if key is not None else api_key()
         self.base_url = base_url.rstrip("/")
         self.transport = transport or http_post
+        self.stream_transport = stream_transport
+        if self.stream_transport is None and transport is None:
+            self.stream_transport = http_stream
 
     @property
     def configured(self) -> bool:
@@ -132,6 +151,12 @@ class OpenAIClient:
     def post_json(self, path: str, payload: dict, timeout: float) -> bytes:
         return self.post(path, json.dumps(payload).encode(), "application/json", timeout)
 
+
+    def stream_json(self, path: str, payload: dict, timeout: float):
+        if not self.key or self.stream_transport is None:
+            raise APIUnavailable("Streaming speech is unavailable")
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
+        yield from self.stream_transport(f"{self.base_url}{path}", json.dumps(payload).encode(), headers, timeout)
 
 def multipart(fields: dict[str, str], files: dict[str, tuple[str, bytes, str]]) -> tuple[bytes, str]:
     boundary = f"----quizzy{uuid.uuid4().hex}"
@@ -205,19 +230,19 @@ class OpenAITranscriber:
 # ---------------------------------------------------------------- text to speech
 
 HOST_INSTRUCTIONS = (
-    "You are Quizzy, a cheerful robot game-show host for 11 to 13 year olds. "
-    "Speak warmly and with energy at a steady pace, and pronounce numbers clearly. "
-    "Sound encouraging, never rushed, and leave a short natural pause after asking a question. "
-    "Celebrate Correct! with bright enthusiasm. Say That's incorrect with gentle sympathy, "
-    "pause briefly, and deliver the encouragement warmly."
+    "You are Quizzy, a friendly math host talking with middle school students. "
+    "Speak in a warm, conversational voice with natural phrasing and light emphasis. "
+    "Say numbers and units clearly, and pause briefly at sentence breaks or after a question. "
+    "Sound pleased after a correct answer and calm and kind after a wrong answer. "
+    "Keep the delivery relaxed, as if speaking to a small group in the room."
 )
 
 
 class OpenAITTS:
     """Cloud voice. synthesize() returns (float32 samples, rate); speak() also plays them.
 
-    prepare(text) starts synthesis in the background, so a line is usually ready by the time
-    the previous one finishes. Recent lines are cached ("Buzz open!" is fetched once).
+    Stream PCM when the player supports it. Completed short lines can be reused from the
+    cache. Players without streaming support use the buffered background synthesis path.
     """
 
     def __init__(self, player, client: OpenAIClient | None = None, *, model: str = "gpt-4o-mini-tts",
@@ -231,6 +256,9 @@ class OpenAITTS:
         self._cache: "OrderedDict[str, Future]" = OrderedDict()
         self._cache_size = cache_size
         self._lock = threading.Lock()
+        self._stream_stop = threading.Event()
+        self._streaming = self.client.stream_transport is not None and callable(getattr(player, "play_stream", None))
+
 
     @property
     def available(self) -> bool:
@@ -254,6 +282,10 @@ class OpenAITTS:
         return samples, TTS_SAMPLE_RATE
 
     def prepare(self, text: str) -> None:
+        if not self._streaming:
+            self._prepare_buffered(text)
+
+    def _prepare_buffered(self, text: str) -> None:
         if not self.available:
             return
         with self._lock:
@@ -267,7 +299,7 @@ class OpenAITTS:
     def synthesize(self, text: str):
         if not self.breaker.closed:
             raise APIUnavailable("text-to-speech paused after repeated failures")
-        self.prepare(text)
+        self._prepare_buffered(text)
         with self._lock:
             future = self._cache.get(text)
         if future is None:                    # breaker opened between the two calls
@@ -282,11 +314,81 @@ class OpenAITTS:
         self.breaker.success()
         return result
 
+    def _stream_samples(self, text, completed):
+        import numpy as np
+
+        buffer = bytearray()
+        # Around 160 ms makes a usable initial audio buffer without waiting for the whole line.
+        block_bytes = TTS_STREAM_FRAMES * 2
+        stream = self.client.stream_json("/audio/speech", self._payload(text), min(self.timeout, 3.0))
+        try:
+            for chunk in stream:
+                if self._stream_stop.is_set():
+                    return
+                buffer.extend(chunk)
+                while len(buffer) >= block_bytes and not self._stream_stop.is_set():
+                    block = bytes(buffer[:block_bytes])
+                    del buffer[:block_bytes]
+                    audio = np.frombuffer(block, dtype="<i2").astype(np.float32) / 32768.0
+                    completed.append(audio)
+                    yield audio
+            if len(buffer) % 2:
+                raise APIUnavailable("incomplete PCM sample")
+            if buffer and not self._stream_stop.is_set():
+                audio = np.frombuffer(buffer, dtype="<i2").astype(np.float32) / 32768.0
+                completed.append(audio)
+                yield audio
+        finally:
+            stream.close()
+
     def speak(self, text: str) -> None:
-        samples, rate = self.synthesize(text)
-        self.player.play(samples, rate)
+        if not self._streaming:
+            samples, rate = self.synthesize(text)
+            self.player.play(samples, rate)
+            return
+
+        self._stream_stop.clear()
+        with self._lock:
+            cached = self._cache.get(text)
+            if cached is not None:
+                self._cache.move_to_end(text)
+        if cached is not None:
+            samples, rate = cached.result()
+            chunks = (samples[start:start + TTS_STREAM_FRAMES]
+                      for start in range(0, len(samples), TTS_STREAM_FRAMES))
+            self.player.play_stream(chunks, rate)
+            return
+
+        import numpy as np
+
+        completed = []
+        chunks = self._stream_samples(text, completed)
+        try:
+            self.player.play_stream(chunks, TTS_SAMPLE_RATE)
+            if self._stream_stop.is_set():
+                return
+            if not completed:
+                raise APIUnavailable("empty audio stream")
+        except Exception as error:
+            if self._stream_stop.is_set():
+                return
+            if completed:
+                self.player.stop()
+            self.breaker.failure(error)
+            raise APIUnavailable(str(error)) from error
+        finally:
+            chunks.close()
+        self.breaker.success()
+
+        cached = Future()
+        cached.set_result((np.concatenate(completed), TTS_SAMPLE_RATE))
+        with self._lock:
+            self._cache[text] = cached
+            while len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
 
     def stop(self) -> None:
+        self._stream_stop.set()
         self.player.stop()
 
 
