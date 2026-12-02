@@ -1,0 +1,3 @@
+{"event": "look", "t": 854888.312, "wall": 1796240064.791703, "yaw": 0.0, "pitch": -5.0}
+{"event": "antenna", "t": 854889.968, "wall": 1796240066.4544435, "team": "red", "angle": -85.0}
+{"event": "antenna", "t": 854890.593, "wall": 1796240067.0745597, "team": "blue", "angle": 85.0}
